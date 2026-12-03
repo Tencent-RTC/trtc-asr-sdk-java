@@ -25,6 +25,7 @@
 | 实时识别（WebSocket） | `wss://{host}/asr/v3?voice_id=<voice_id>` |
 | 一句话识别 | `POST https://{host}/v3/transcribe` |
 | 录音文件识别 | `POST https://{host}/v3/create_transcription` |
+| 录音文件识别极速版（同步） | `POST https://{host}/v3/flash_transcribe` |
 | 任务查询 | `POST https://{host}/v3/describe_transcription` |
 
 `{host}` 国内站为 `asr.cloud-rtc.com`，国际站为 `asr-intl.cloud-rtc.com`（`credential.setSite(Credential.SITE_INTL)`）。
@@ -78,13 +79,15 @@ WebSocket 建连后 **3 秒内**发送首帧 JSON：
 | `usersig` | string | 是 | TRTC 签名，identifier = 本次请求的 `request_id`（SDK 按该值签发） |
 | `request_id` | string | 是 | 单次请求 ID，SDK 每次请求自动生成 uuid；响应原样回显、`callback_url` 回调也会带回，是离线对账与排障的钥匙（SDK 不支持自定义） |
 
-HTTP POST body 为对称的 `{"auth":{...},"params":{...}}`，响应扁平化（无 `Response` 外壳）：
+HTTP POST body 为对称的 `{"auth":{...},"params":{...}}`（适用于 `/v3/transcribe`、`/v3/create_transcription`、`/v3/describe_transcription`），响应扁平化（无 `Response` 外壳）：
 
 ```json
 {"code": 0, "message": "success", "request_id": "req-uuid", "result": "识别文本", "audio_duration": 1234}
 ```
 
-> **注意**：v3 离线鉴权失败是 HTTP 200 + `{"code":4002}`，判断结果请以 body 的 `code` 为准（SDK 已处理，`code != 0` 会抛出携带该 code 的 `ASRException`）。
+> **录音文件识别极速版（`/v3/flash_transcribe`）例外**：极速版单次请求可上传最大 100MB 音频，如果把鉴权放进 body，服务端必须先接收完整个大音频 body 才能校验身份，既浪费带宽又存在大请求冲击风险。因此极速版的鉴权改为放在 **HTTP Header**（`X-TRTC-SdkAppId`、`X-TRTC-UserSig`），`request_id` 放在 URL query（`?request_id=...`），body 仅保留 `{"params":{...}}`（**不含 `auth` 块**）。签名算法不变，`X-TRTC-UserSig` 的 identifier 仍是该 `request_id`，详见下方[录音文件识别极速版](#录音文件识别极速版-v3flash_transcribe)。
+
+> **注意**：v3 离线鉴权失败（含极速版）都是 **HTTP 200 + `{"code":4002}`**，判断结果请一律以 body 的 `code` 为准（SDK 已处理，`code != 0` 会抛出携带该 code 的 `ASRException`）。
 
 ### 在线交互流程（建联 → 鉴权 → 识别）
 
@@ -318,6 +321,149 @@ sequenceDiagram
 | `silence_time` | int | 句前静音（ms） |
 | `language` / `language_b47` | string | 该句识别语言 |
 
+### 录音文件识别极速版 /v3/flash_transcribe
+
+同步识别，一次请求直接返回全量结果，无需创建任务、轮询或回调；限制 **100MB / 2 小时**，更长音频请使用异步 `FileRecognizer`。
+
+#### 鉴权与请求结构（与其他离线接口的区别）
+
+与 `/v3/transcribe`、`/v3/create_transcription` 把 `auth` 放进 JSON body 不同，极速版单次可能上传高达 100MB 的音频（base64 后约 133MB），若鉴权放 body，服务端必须等整段大 body 接收完才能验签。因此 `/v3/flash_transcribe` 采用 **Header 鉴权 + JSON `params` body**，服务端在读取 body 之前先完成鉴权：
+
+| 位置 | 字段 | 说明 |
+|------|------|------|
+| **Query** | `request_id` | 单次请求唯一 ID（UUID，≤128 字符），同时作为 `X-TRTC-UserSig` 的签名 identifier；**JSON 模式下 query 不得携带任何业务参数**，否则返回 `4001` |
+| **Header** | `Content-Type` | `application/json; charset=utf-8` |
+| **Header** | `X-TRTC-SdkAppId` | TRTC 应用 ID（服务端也兼容放 query `sdkappid`，Header 优先） |
+| **Header** | `X-TRTC-UserSig` | TRTC 签名，identifier = query 里的 `request_id`（服务端也兼容放 query `usersig`，Header 优先；走 Header 不会把签名暴露在 URL 与网关日志中） |
+| **Body** | `{"params":{...}}` | **只有 `params` 块，没有 `auth` 块**（body 里的 `auth` 会被忽略）；除 `data` 外的参数总长度上限 **256KB** |
+
+```mermaid
+sequenceDiagram
+    participant C as 客户端（v3 SDK）
+    participant S as ASR 服务端
+
+    C->>S: POST /v3/flash_transcribe?request_id=req-uuid<br/>Headers: X-TRTC-SdkAppId, X-TRTC-UserSig, Content-Type: application/json<br/>Body: {"params":{...}}
+    Note right of S: ① 先读取 Header + query 验签（未通过直接拒，不读大 body）<br/>② 再读 JSON body 并同步识别
+    alt 成功
+        S-->>C: {"code":0,"request_id":"req-uuid","audio_duration":2400,"flash_result":[...]}
+    else 失败
+        S-->>C: {"code":4xxx/5xxx,"message":"..."}（鉴权失败 4002 仍是 HTTP 200）
+    end
+```
+
+完整 HTTP 请求报文示例（SDK 会自动生成 `request_id`、`X-TRTC-UserSig` 并对原始 `byte[]` 做 base64 编码）：
+
+```http
+POST /v3/flash_transcribe?request_id=101f386b-78f4-4e6f-8509-bcebfa4e530c HTTP/1.1
+Host: asr.cloud-rtc.com
+Content-Type: application/json; charset=utf-8
+X-TRTC-SdkAppId: 1400000001
+X-TRTC-UserSig: eJw...
+
+{
+  "params": {
+    "engine_model_type": "bigmodel",
+    "voice_format": "wav",
+    "source_type": 1,
+    "data": "<base64-encoded-audio>",
+    "data_len": 76844,
+    "word_info": 1,
+    "language": "zh"
+  }
+}
+```
+
+> URL 模式只需把 `source_type` 设为 `0`、传 `url`（不传 `data` / `data_len`）。服务端同时支持裸字节 `application/octet-stream` 提交，但本 SDK 统一使用 **Header 鉴权 + JSON 模式**，一次性覆盖本地音频、URL 以及仅 JSON 模式支持的临时声纹角色 `speaker_roles`。
+
+#### `params` 字段
+
+使用 `FlashRecognizer` 与 `FlashRecognizer.FlashTranscribeRequest` 时，`data` 直接传原始 `byte[]`（**不要手动 base64**）或 `url` 传 HTTP(S) 地址，二者恰好提供一个，SDK 自动填写 `source_type` / `data` / `data_len`：
+
+| 参数 | 类型 | 默认 / 必填 | 说明 |
+|------|------|------|------|
+| `engine_model_type` | string | **必填** | 引擎模型（≤64 字节）；推荐 `bigmodel`（配 `language`） |
+| `voice_format` | string | **必填** | 音频格式：`wav`/`pcm`/`mp3`/`m4a`/`aac`/`ogg-opus`/`silk`/`amr`/`speex` |
+| `source_type` | int | SDK 自动填写 | `0` URL 上传 / `1` 本地数据（base64）；SDK 根据 `url` / `data` 自动设置 |
+| `url` | string | 二选一 | 音频 HTTP(S) 地址（`source_type=0` 时必填，≤100MB / ≤2h） |
+| `data` / `data_len` | string / int | 二选一 | base64 音频与原始字节长度（SDK 由 `req.data` 原始 `byte[]` 自动编码，≤100MB） |
+| `first_channel_only` | int | `1`（三态） | `1` 仅识别首声道；显式传 `0` 分声道识别（不能与说话人分离同开） |
+| `speaker_diarization` | int | `0` | 说话人分离：`0` 关 / `1` 匿名聚类 / `3` 声纹认人 |
+| `speaker_number` | int | `0` | 说话人数量提示，`0` 自动检测（非 0 需开启分离 `1` 或 `3`） |
+| `voiceprint_ids` | []string | 空 | 已注册声纹 ID 列表（仅模式 `3`，最多 1000 条） |
+| `speaker_roles` | []object | 空 | 临时声纹角色 `[{"role_name":"...","audio_url":"..."}]`（仅模式 `3`，最多 1000 条；模式 `3` 须至少提供 `voiceprint_ids` 或 `speaker_roles` 之一） |
+| `hotword_id` | string | 空 | 热词表 ID（SDKAppID 维度） |
+| `hotword_list` | string | 空 | 临时热词 `词\|权重,...`（最多 128 条；与 `hotword_id` 同传时临时表优先） |
+| `filter_dirty` / `filter_modal` / `filter_punc` | int | `0` | 脏词 / 语气词 / 标点过滤（`0` / `1` / `2`） |
+| `convert_num_mode` | int | `1`（三态） | 数字转换：`1` 智能；显式传 `0` 关闭 |
+| `word_info` | int | `0` | 词级时间戳：`0` 关 / `1` 开（去标点） / `2` 含标点 |
+| `input_sample_rate` | int | 不传 | 仅 `voice_format=pcm` 可用，仅支持 `8000`（8k 升采样） |
+| `sample_format` | string | `s16le` | 仅 `voice_format=pcm` 可用：`s16le` 或 `u8` |
+| `language` | string | 空 | 指定识别语言（如 `zh`/`en`），留空自动检测 |
+
+#### 响应（`FlashTranscribeResponse`）
+
+响应示例：
+
+```json
+{
+  "code": 0,
+  "message": "success",
+  "request_id": "101f386b-78f4-4e6f-8509-bcebfa4e530c",
+  "audio_duration": 2400,
+  "flash_result": [
+    {
+      "channel_id": 0,
+      "text": "今天天气不错，挺风和日丽的。",
+      "sentence_list": [
+        {
+          "text": "今天天气不错，挺风和日丽的。",
+          "start_time": 0,
+          "end_time": 2320,
+          "speaker_id": 1,
+          "speaker_role_name": "teacher",
+          "word_list": [{"word": "今天", "start_time": 0, "end_time": 320}]
+        }
+      ]
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `code` / `message` / `request_id` | long / string / string | 状态码（`0` 成功）/ 提示 / 请求 ID |
+| `audio_duration` | long | 音频时长（**毫秒**） |
+| `flash_result[].channel_id` | int | 声道编号（从 `0` 开始） |
+| `flash_result[].text` | string | 该声道完整识别文本 |
+| `flash_result[].sentence_list[].text` | string | 单句文本 |
+| `flash_result[].sentence_list[].start_time` / `end_time` | long | 句起止时间（**毫秒**） |
+| `flash_result[].sentence_list[].speaker_id` | Integer | 说话人编号（开启分离后返回，**`0` 为合法值**，未开启时为 `null`） |
+| `flash_result[].sentence_list[].speaker_role_name` | string | 匹配到的角色名（临时声纹）或已注册声纹 ID（仅 `speaker_diarization=3` 命中时返回） |
+| `flash_result[].sentence_list[].word_list` | array | 词级时间戳（`word_info` 为 `1`/`2` 时返回，含 `word` / `start_time` / `end_time`，毫秒） |
+
+SDK 默认总超时 **775 秒**（170 秒大音频上传余量 + 605 秒服务端预算），可用 `recognizer.setTimeout(Duration)` 调整。
+
+```java
+FlashRecognizer recognizer = new FlashRecognizer(credential);
+
+// 1) 本地音频（原始 byte[]，SDK 自动 base64 + Header 鉴权 + JSON Body）
+FlashRecognizer.FlashTranscribeRequest req = new FlashRecognizer.FlashTranscribeRequest();
+req.engineModelType = "bigmodel";
+req.voiceFormat = "wav";
+req.data = audioBytes;
+req.wordInfo = 1;
+req.language = "zh";
+// 可选：声纹认人模式 3（voiceprintIds 与 speakerRoles 至少传其一）
+// req.speakerDiarization = Wire.SPEAKER_DIARIZATION_VOICEPRINT;
+// req.speakerRoles = java.util.Collections.singletonList(
+//         new SpeakerRole("teacher", "https://example.com/teacher.wav"));
+FlashRecognizer.FlashTranscribeResponse result = recognizer.recognize(req);
+
+// 2) URL 便捷调用
+// FlashRecognizer.FlashTranscribeResponse result =
+//         recognizer.recognizeURL("https://example.com/audio.wav", "wav", "bigmodel");
+```
+
 ### 错误码
 
 | code | 说明 | 常见触发 |
@@ -331,6 +477,8 @@ sequenceDiagram
 | `4008` | 超时 | 在线 15s 未发音频 / 首帧 3s 超时 |
 | `4010` | 未知文本消息 | 首帧 JSON 非法 / `type` 非 `start` |
 | `5000`/`5001`/`5002` | 服务端内部错误 | 无可用机器 / 调度失败，可重试 |
+| `4011` / `4012` | 音频太大 / 为空 | 极速版音频超过 100MB / 没有音频 |
+| `5003` | 识别超时 | 极速版同步识别超过服务端时间预算 |
 
 离线接口的 HTTP 状态码与 `code` 组合：参数错误 `400`、鉴权失败 **`200`**、并发超限 `429`、body 过大 `413`、调度失败 `503`——**一律以 body 的 `code` 为准**。
 
@@ -560,6 +708,28 @@ TranscriptionStatus status = recognizer.waitForResult(taskId); // 轮询直至�
 System.out.println(status.result + " (" + status.audioDuration + " s)");
 ```
 
+### 录音文件识别极速版
+
+`POST /v3/flash_transcribe`（Header 鉴权 + JSON `{"params":{...}}`，同步返回结果，≤ 100MB / ≤ 2h）：
+
+```java
+import com.tencent.trtcasr.common.Credential;
+import com.tencent.trtcasr.v3.FlashRecognizer;
+import com.tencent.trtcasr.v3.Wire;
+
+Credential credential = Wire.newCredential(1400000000, "your-sdk-secret-key");
+FlashRecognizer recognizer = new FlashRecognizer(credential);
+
+FlashRecognizer.FlashTranscribeRequest req = new FlashRecognizer.FlashTranscribeRequest();
+req.engineModelType = "bigmodel";
+req.voiceFormat = "wav";
+req.language = "zh";
+req.wordInfo = 1;
+req.data = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("audio.wav"));
+FlashRecognizer.FlashTranscribeResponse resp = recognizer.recognize(req);
+System.out.println(resp.flashResult.get(0).text + " (" + resp.audioDuration + " ms)");
+```
+
 ## 凭证获取
 
 | 参数 | 国内站 | 国际站 | 说明 |
@@ -620,6 +790,7 @@ System.out.println(status.result + " (" + status.audioDuration + " s)");
 - **实时语音识别（v3）**：[`V3RealtimeAsrExample`](./src/main/java/com/tencent/trtcasr/examples/V3RealtimeAsrExample.java)
 - **一句话识别（v3）**：[`V3SentenceAsrExample`](./src/main/java/com/tencent/trtcasr/examples/V3SentenceAsrExample.java)
 - **录音文件识别（v3）**：[`V3FileAsrExample`](./src/main/java/com/tencent/trtcasr/examples/V3FileAsrExample.java)
+- **录音文件识别极速版（v3 同步）**：[`V3FlashAsrExample`](./src/main/java/com/tencent/trtcasr/examples/V3FlashAsrExample.java)
 - **实时语音识别（v2）**：[`RealtimeAsrExample`](./src/main/java/com/tencent/trtcasr/examples/RealtimeAsrExample.java)
 - **一句话识别（v2）**：[`SentenceAsrExample`](./src/main/java/com/tencent/trtcasr/examples/SentenceAsrExample.java)
 - **录音文件识别（v2）**：[`FileAsrExample`](./src/main/java/com/tencent/trtcasr/examples/FileAsrExample.java)
@@ -648,6 +819,7 @@ trtc-asr-sdk-java/
 │       ├── SpeechRecognizer.java   # /asr/v3 首帧协议
 │       ├── SentenceRecognizer.java # /v3/transcribe
 │       ├── FileRecognizer.java     # /v3/create_transcription + describe
+│       ├── FlashRecognizer.java    # /v3/flash_transcribe（Header 鉴权 + JSON）
 │       └── ...                 # wire 类型（TranscribeRequest/Response、
 │                               #   CreateTranscriptionRequest、TranscriptionStatus…）
 ├── docs/
@@ -688,6 +860,7 @@ UserSig 是基于 SDKAppID 和 SDK 密钥计算的签名，用于 TRTC 服务鉴
 - **实时语音识别**：支持 PCM 格式（`voice_format=1`），建议 16kHz、16bit、单声道
 - **一句话识别**：支持 wav、pcm、ogg-opus、mp3、m4a，音频时长 ≤ 60s，文件 ≤ 3MB
 - **录音文件识别**：支持 wav、ogg-opus、mp3、m4a，本地文件 ≤ 5MB，URL ≤ 1GB / ≤ 12h
+- **录音文件识别极速版**：支持 wav、pcm、mp3、m4a、aac、ogg-opus、silk、amr、speex，音频时长 ≤ 2h，文件 ≤ 100MB
 
 ## License
 

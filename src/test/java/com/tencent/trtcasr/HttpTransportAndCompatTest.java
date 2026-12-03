@@ -26,6 +26,7 @@ import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.common.ErrorCodes;
 import com.tencent.trtcasr.common.HttpTransport;
 import com.tencent.trtcasr.v3.FileRecognizer;
+import com.tencent.trtcasr.v3.FlashRecognizer;
 import com.tencent.trtcasr.v3.SentenceRecognizer;
 import com.tencent.trtcasr.v3.SpeechRecognizer;
 import com.tencent.trtcasr.v3.Wire;
@@ -46,6 +47,7 @@ class HttpTransportAndCompatTest {
                 SpeechRecognizer.class,
                 SentenceRecognizer.class,
                 FileRecognizer.class,
+                FlashRecognizer.class,
                 com.tencent.trtcasr.asr.SpeechRecognizer.class,
                 com.tencent.trtcasr.asr.SentenceRecognizer.class,
                 com.tencent.trtcasr.asr.FileRecognizer.class,
