@@ -616,6 +616,15 @@ Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementatio
 
 **Requires**: Java 8+
 
+> **Java 8 / Spring Boot 2.x notes**:
+> - **Spring Boot 2.x OkHttp pin**: Spring Boot 2.x parent POMs pin `okhttp3.version` to `3.14.9` by default, which downgrades the SDK's `okhttp:4.12.0` dependency and causes `NoSuchMethodError` at runtime. Override it in your `pom.xml`:
+>   ```xml
+>   <properties>
+>     <okhttp3.version>4.12.0</okhttp3.version>
+>   </properties>
+>   ```
+> - **JDK 8 patch level**: JDK 8u161+ (8u261+ / latest Temurin 8 recommended) is advised for up-to-date root CAs and TLS 1.2/1.3 support.
+
 ## Quick start
 
 ### Realtime recognition

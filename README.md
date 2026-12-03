@@ -620,6 +620,15 @@ Gradle：`repositories { maven { url 'https://jitpack.io' } }`，依赖写 `impl
 
 **要求**：Java 8+
 
+> **Java 8 / Spring Boot 2.x 使用提示**：
+> - **Spring Boot 2.x 依赖版本**：Spring Boot 2.x 父 POM 默认会将 `okhttp3.version` 锁定为旧版 `3.14.9`，覆盖本 SDK 所需的 `okhttp:4.12.0` 并导致运行时 `NoSuchMethodError`。请在项目 `pom.xml` 中显式指定：
+>   ```xml
+>   <properties>
+>     <okhttp3.version>4.12.0</okhttp3.version>
+>   </properties>
+>   ```
+> - **JDK 8 小版本**：建议使用 JDK 8u161+（推荐 8u261+ / Temurin 8 最新版），以确保具备完整的 TLS 1.2/1.3 与根证书支持。
+
 ## 快速开始
 
 ### 实时语音识别
