@@ -1,14 +1,11 @@
 package com.tencent.trtcasr.asr;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -19,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tencent.trtcasr.common.ASRException;
 import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.common.ErrorCodes;
+import com.tencent.trtcasr.common.HttpTransport;
 import com.tencent.trtcasr.common.SdkInfo;
 import com.tencent.trtcasr.common.UserSig;
 
@@ -42,9 +40,6 @@ public class SentenceRecognizer {
 
     private final Credential credential;
     private String endpoint = "";
-    private HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30))
-            .build();
     private Duration requestTimeout = Duration.ofSeconds(30);
 
     public SentenceRecognizer(Credential credential) {
@@ -54,11 +49,6 @@ public class SentenceRecognizer {
     /** Overrides the default API endpoint (for testing). */
     public void setEndpoint(String endpoint) {
         this.endpoint = endpoint;
-    }
-
-    /** Overrides the HTTP client. */
-    public void setHttpClient(HttpClient client) {
-        this.httpClient = client;
     }
 
     /** Overrides the per-request timeout (default 30s). */
@@ -97,27 +87,28 @@ public class SentenceRecognizer {
             throw ASRException.invalidParam("marshal request failed: " + e.getMessage());
         }
 
-        HttpRequest httpReq = HttpRequest.newBuilder(URI.create(reqUrl))
-                .timeout(requestTimeout)
-                .header("Content-Type", "application/json; charset=utf-8")
-                .header("X-TRTC-SdkAppId", Long.toString(credential.getSdkAppId()))
-                .header("X-TRTC-UserSig", userSig)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                .build();
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("X-TRTC-SdkAppId", Long.toString(credential.getSdkAppId()));
+        headers.put("X-TRTC-UserSig", userSig);
 
-        HttpResponse<String> httpResp;
+        HttpTransport.HttpResult httpResp;
         try {
-            httpResp = httpClient.send(httpReq,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            httpResp = HttpTransport.post(
+                    reqUrl,
+                    "application/json; charset=utf-8",
+                    body,
+                    headers,
+                    requestTimeout,
+                    requestTimeout);
         } catch (Exception e) {
             throw new ASRException(ErrorCodes.CONNECT_FAILED,
-                    "http request failed: " + e.getMessage(), e);
+                    "http request failed: " + HttpTransport.sanitizeErrorMessage(e.getMessage()), e);
         }
 
-        String respBody = httpResp.body();
-        if (httpResp.statusCode() != 200) {
+        String respBody = httpResp.body;
+        if (httpResp.statusCode != 200) {
             throw new ASRException(ErrorCodes.SERVER_ERROR,
-                    "http status " + httpResp.statusCode() + ": " + respBody);
+                    "http status " + httpResp.statusCode + ": " + respBody);
         }
 
         JsonNode root;

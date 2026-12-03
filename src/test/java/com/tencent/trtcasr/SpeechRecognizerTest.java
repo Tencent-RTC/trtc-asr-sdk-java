@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -183,7 +184,7 @@ class SpeechRecognizerTest {
         })) {
             SpeechRecognizer r = newRecognizer(new RecordingListener(), server.url());
             r.setSpeakerDiarization(1);
-            r.setSpeakerRoles(List.of(new SpeakerRole("teacher", "https://example.com/a.wav")));
+            r.setSpeakerRoles(Collections.singletonList(new SpeakerRole("teacher", "https://example.com/a.wav")));
             ASRException err = assertThrows(ASRException.class, r::start);
             assertTrue(err.getMessage().contains("require SpeakerDiarization=3"));
         }

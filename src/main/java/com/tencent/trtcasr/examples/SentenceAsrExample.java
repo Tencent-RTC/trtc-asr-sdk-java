@@ -1,7 +1,7 @@
 package com.tencent.trtcasr.examples;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import com.tencent.trtcasr.asr.SentenceRecognizer;
 import com.tencent.trtcasr.common.ASRException;
@@ -43,7 +43,7 @@ public class SentenceAsrExample {
                 Long.parseLong(env("TRTC_ASR_SDK_APP_ID")),
                 env("TRTC_ASR_SECRET_KEY"));
 
-        byte[] data = Files.readAllBytes(Path.of(path));
+        byte[] data = Files.readAllBytes(Paths.get(path));
         SentenceRecognizer recognizer = new SentenceRecognizer(credential);
         try {
             SentenceRecognizer.SentenceRecognitionRequest req =
@@ -53,7 +53,8 @@ public class SentenceAsrExample {
             if (!lang.isEmpty()) {
                 req.setLanguage(lang);
             }
-            var result = recognizer.recognizeDataWithOptions(data, req);
+            SentenceRecognizer.SentenceRecognitionResult result =
+                    recognizer.recognizeDataWithOptions(data, req);
             System.out.println("识别结果: " + result.getResult());
             System.out.println("音频时长: " + result.getAudioDuration() + " ms");
         } catch (ASRException e) {

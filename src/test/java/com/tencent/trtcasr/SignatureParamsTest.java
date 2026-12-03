@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -123,8 +124,8 @@ class SignatureParamsTest {
         p.setSpeakerDiarization(SignatureParams.SPEAKER_DIARIZATION_CLUSTER);
         p.setSpeakerNumber(2);
         // Enrollment input only applies to mode 3 and must not leak into mode 1.
-        p.setSpeakerRoles(List.of(new SpeakerRole("teacher", "https://example.com/a.wav")));
-        p.setVoiceprintIds(List.of("vp-1"));
+        p.setSpeakerRoles(Collections.singletonList(new SpeakerRole("teacher", "https://example.com/a.wav")));
+        p.setVoiceprintIds(Collections.singletonList("vp-1"));
 
         String qs = p.buildQueryString();
         assertEquals("1", queryGet(qs, "speaker_diarization"));
@@ -137,10 +138,10 @@ class SignatureParamsTest {
     void speakerDiarizationVoiceprint() throws Exception {
         SignatureParams p = new SignatureParams(1300403317L, "16k_zh", "voice-001");
         p.setSpeakerDiarization(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT);
-        p.setSpeakerRoles(List.of(
+        p.setSpeakerRoles(Arrays.asList(
                 new SpeakerRole("teacher", "https://example.com/a.wav"),
                 new SpeakerRole("student", "https://example.com/b.wav")));
-        p.setVoiceprintIds(List.of("vp-1", "vp-2"));
+        p.setVoiceprintIds(Arrays.asList("vp-1", "vp-2"));
         p.setSpeakerNumber(0); // auto detection: omitted
 
         String qs = p.buildQueryString();

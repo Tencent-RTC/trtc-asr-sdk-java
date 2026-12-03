@@ -132,6 +132,15 @@ public class MiniWebSocketServer implements AutoCloseable {
             writeFrame(0x1, text.getBytes(StandardCharsets.UTF_8));
         }
 
+        /** Sends a single RFC 6455 text message split across multiple continuation frames. */
+        public synchronized void sendFragmentedText(String... chunks) throws IOException {
+            for (int i = 0; i < chunks.length; i++) {
+                boolean fin = (i == chunks.length - 1);
+                int opcode = (i == 0) ? 0x1 : 0x0;
+                writeRawFrame(fin, opcode, chunks[i].getBytes(StandardCharsets.UTF_8));
+            }
+        }
+
         public synchronized void sendBinary(byte[] data) throws IOException {
             writeFrame(0x2, data);
         }
@@ -141,8 +150,12 @@ public class MiniWebSocketServer implements AutoCloseable {
         }
 
         private void writeFrame(int opcode, byte[] payload) throws IOException {
+            writeRawFrame(true, opcode, payload);
+        }
+
+        private void writeRawFrame(boolean fin, int opcode, byte[] payload) throws IOException {
             ByteArrayOutputStream frame = new ByteArrayOutputStream();
-            frame.write(0x80 | opcode);
+            frame.write((fin ? 0x80 : 0x00) | opcode);
             int len = payload.length;
             if (len < 126) {
                 frame.write(len);

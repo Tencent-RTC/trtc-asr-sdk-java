@@ -122,13 +122,13 @@ recognizer.setSpeakerDiarization(SignatureParams.SPEAKER_DIARIZATION_CLUSTER); /
 
 // 声纹角色认证（返回角色名）：
 // recognizer.setSpeakerDiarization(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT); // 3
-// recognizer.setSpeakerRoles(List.of(new SpeakerRole("teacher", "https://example.com/teacher.wav")));
-// recognizer.setVoiceprintIds(List.of("vp-1"));
+// recognizer.setSpeakerRoles(java.util.Collections.singletonList(new SpeakerRole("teacher", "https://example.com/teacher.wav")));
+// recognizer.setVoiceprintIds(java.util.Collections.singletonList("vp-1"));
 // recognizer.setSpeakerNumber(2); // 0 = 自动检测
 
 @Override
 public void onSentenceEnd(SpeechRecognitionResponse resp) {
-    for (var seg : resp.getResult().getSpeakerSegments()) {
+    for (SpeechRecognitionResponse.SpeakerSegment seg : resp.getResult().getSpeakerSegments()) {
         String name = seg.getSpeakerName().isEmpty()
                 ? "spk" + seg.getSpeakerId() : seg.getSpeakerName();
         System.out.println("[" + name + "] " + seg.getText());
@@ -283,7 +283,7 @@ HTTP 接口的鉴权信息携带在请求 Header 中（与流式不同，不走 
 
 ## 安装
 
-要求 **JDK 17+**（使用内置的 `java.net.http.HttpClient` / `WebSocket`，无需第三方 WebSocket 库；JSON 用 Jackson）。
+要求 **JDK 8+**（HTTP / WebSocket 统一基于 OkHttp 4；JSON 用 Jackson）。
 
 通过 JitPack 引用 GitHub tag，写法见 [README 安装](../README.md#安装)。
 
@@ -305,7 +305,7 @@ class Printer implements SpeechRecognitionListener {
     @Override
     public void onSentenceEnd(SpeechRecognitionResponse r) {
         System.out.println("[end] " + r.getResult().getVoiceTextStr());
-        for (var seg : r.getResult().getSpeakerSegments()) {
+        for (SpeechRecognitionResponse.SpeakerSegment seg : r.getResult().getSpeakerSegments()) {
             String name = seg.getSpeakerName().isEmpty()
                     ? "spk" + seg.getSpeakerId() : seg.getSpeakerName();
             System.out.println("  [" + name + "] " + seg.getText());
@@ -341,7 +341,7 @@ SentenceRecognizer.SentenceRecognitionRequest req = new SentenceRecognizer.Sente
 req.setEngServiceType("bigmodel"); // 推荐引擎
 req.setVoiceFormat("pcm");
 req.setLanguage("zh");             // bigmodel 建议显式指定语种
-var result = recognizer.recognizeDataWithOptions(pcmBytes, req);
+SentenceRecognizer.SentenceRecognitionResult result = recognizer.recognizeDataWithOptions(pcmBytes, req);
 System.out.println("识别结果: " + result.getResult() + " (" + result.getAudioDuration() + " ms)");
 // 或从 URL：recognizer.recognizeUrl("https://example.com/a.wav", "wav", "bigmodel");
 ```
@@ -356,7 +356,7 @@ req.setChannelNum(1);
 req.setResTextFormat(1);
 req.setLanguage("zh");              // bigmodel 建议显式指定语种
 String taskId = recognizer.createTaskFromDataWithOptions(pcmBytes, req);
-var status = recognizer.waitForResult(taskId);   // 默认 1s 轮询，10min 超时
+FileRecognizer.TaskStatus status = recognizer.waitForResult(taskId);   // 默认 1s 轮询，10min 超时
 System.out.println("识别结果: " + status.getResult());
 // 或从 URL（≤1GB / ≤12h）：recognizer.createTaskFromUrl("https://example.com/a.wav", "bigmodel");
 ```
@@ -367,7 +367,7 @@ System.out.println("识别结果: " + status.getResult());
 - **生命周期**：`SpeechRecognizer` 单例使用——stopped 后不可重启；回调在 SDK 内部单线程执行器上顺序派发；`stop()` 可在回调中安全调用（通过 `ThreadLocal` 标记检测回调重入，非终态回调里发送 end 后立即返回，看门狗线程兜底超时强关）。
 - **三态参数**：`vadLevel` / `noiseThreshold` / `filterEmptyResult` 用 `Integer`/`Double`（null = 不配置）区分「显式传 0」与「不配置」。
 - **UserSig**：SDK 内置 TLS sig API v2 兼容实现（`javax.crypto` HMAC-SHA256 + `java.util.zip` zlib + 腾讯 base64url 变体）。
-- **HTTP/WS 传输**：全部使用 JDK 内置 `java.net.http`，无额外传输层依赖。
+- **HTTP/WS 传输**：统一基于 OkHttp 4（`com.squareup.okhttp3:okhttp`），支持 Java 8+，共享守护线程池与连接池。
 
 ## 测试
 

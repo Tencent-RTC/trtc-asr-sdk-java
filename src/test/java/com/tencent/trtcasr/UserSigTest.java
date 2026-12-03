@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.zip.InflaterInputStream;
@@ -28,9 +29,15 @@ class UserSigTest {
     /** Decodes a UserSig: base64url → zlib inflate → JSON document. */
     private static JsonNode decodeSig(String sig) throws Exception {
         byte[] compressed = UserSig.base64UrlDecode(sig);
-        InflaterInputStream inflater = new InflaterInputStream(new ByteArrayInputStream(compressed));
-        byte[] json = inflater.readAllBytes();
-        return MAPPER.readTree(new String(json, StandardCharsets.UTF_8));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InflaterInputStream inflater = new InflaterInputStream(new ByteArrayInputStream(compressed))) {
+            byte[] buf = new byte[1024];
+            int n;
+            while ((n = inflater.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+        }
+        return MAPPER.readTree(new String(out.toByteArray(), StandardCharsets.UTF_8));
     }
 
     private static String expectedHmac(String key, String userId, long sdkAppId, long now,

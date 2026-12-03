@@ -1,9 +1,5 @@
 package com.tencent.trtcasr.v3;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 
@@ -12,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tencent.trtcasr.common.ASRException;
 import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.common.ErrorCodes;
+import com.tencent.trtcasr.common.HttpTransport;
 
 /**
  * Async audio file recognition client for the v3 protocol:
@@ -188,28 +185,19 @@ public class FileRecognizer {
                     "marshal request failed: " + e.getMessage(), e);
         }
 
-        int status;
-        String respBody;
+        HttpTransport.HttpResult httpResp;
         try {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
-            HttpRequest httpReq = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(timeout)
-                    .header("Content-Type", "application/json; charset=utf-8")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
-                    .build();
-            HttpResponse<String> httpResp = client.send(httpReq,
-                    HttpResponse.BodyHandlers.ofString());
-            status = httpResp.statusCode();
-            respBody = httpResp.body();
-        } catch (java.net.http.HttpTimeoutException e) {
-            throw new ASRException(ErrorCodes.CONNECT_FAILED,
-                    "http request failed: " + e.getMessage(), e);
+            httpResp = HttpTransport.post(
+                    url,
+                    "application/json; charset=utf-8",
+                    payload,
+                    null,
+                    Duration.ofSeconds(10),
+                    timeout);
         } catch (Exception e) {
             throw new ASRException(ErrorCodes.CONNECT_FAILED,
-                    "http request failed: " + e.getMessage(), e);
+                    "http request failed: " + HttpTransport.sanitizeErrorMessage(e.getMessage()), e);
         }
-        return Wire.decodeFlatResponse(MAPPER, respBody, status);
+        return Wire.decodeFlatResponse(MAPPER, httpResp.body, httpResp.statusCode);
     }
 }

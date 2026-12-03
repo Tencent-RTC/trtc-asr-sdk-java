@@ -1,7 +1,11 @@
 package com.tencent.trtcasr;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,16 +23,18 @@ public class MockHttpServer implements AutoCloseable {
         public final String method;
         public final String path;
         public final String body;
+        public final byte[] bodyBytes;
         private final com.sun.net.httpserver.Headers headers;
         private final String query;
 
         CapturedRequest(String method, String path, String query,
-                com.sun.net.httpserver.Headers headers, String body) {
+                com.sun.net.httpserver.Headers headers, String body, byte[] bodyBytes) {
             this.method = method;
             this.path = path;
             this.query = query;
             this.headers = headers;
             this.body = body;
+            this.bodyBytes = bodyBytes;
         }
 
         public String header(String name) {
@@ -42,11 +48,19 @@ public class MockHttpServer implements AutoCloseable {
             }
             for (String pair : query.split("&")) {
                 int idx = pair.indexOf('=');
-                if (idx > 0 && SignatureParamsTest.percentDecode(pair.substring(0, idx)).equals(key)) {
-                    return SignatureParamsTest.percentDecode(pair.substring(idx + 1));
+                if (idx > 0 && urlDecodeUtf8(pair.substring(0, idx)).equals(key)) {
+                    return urlDecodeUtf8(pair.substring(idx + 1));
                 }
             }
             return null;
+        }
+
+        private static String urlDecodeUtf8(String value) {
+            try {
+                return URLDecoder.decode(value, StandardCharsets.UTF_8.name());
+            } catch (UnsupportedEncodingException e) {
+                throw new AssertionError("UTF-8 charset unavailable", e);
+            }
         }
     }
 
@@ -70,14 +84,14 @@ public class MockHttpServer implements AutoCloseable {
     public MockHttpServer(Function<CapturedRequest, MockResponse> handler) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
-            String body = new String(exchange.getRequestBody().readAllBytes(),
-                    StandardCharsets.UTF_8);
+            byte[] bodyBytes = readAllBytes(exchange.getRequestBody());
+            String body = new String(bodyBytes, StandardCharsets.UTF_8);
             CapturedRequest captured = new CapturedRequest(
                     exchange.getRequestMethod(),
                     exchange.getRequestURI().getPath(),
-                    exchange.getRequestURI().getQuery(),
+                    exchange.getRequestURI().getRawQuery(),
                     exchange.getRequestHeaders(),
-                    body);
+                    body, bodyBytes);
             requests.add(captured);
             MockResponse resp = handler.apply(captured);
             byte[] out = resp.body.getBytes(StandardCharsets.UTF_8);
@@ -100,5 +114,15 @@ public class MockHttpServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) >= 0) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 }

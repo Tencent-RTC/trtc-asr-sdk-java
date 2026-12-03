@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -89,7 +90,7 @@ class SdkInfoTest {
         // with its own metadata, which is exactly what happened to the Node.js
         // SDK's 1.2.3. Read the manifest instead of hard-coding the value, so the
         // assertion keeps holding for every future release.
-        Path pom = Path.of("pom.xml");
+        Path pom = Paths.get("pom.xml");
         assertTrue(Files.exists(pom), "pom.xml must be readable from the test working directory");
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();

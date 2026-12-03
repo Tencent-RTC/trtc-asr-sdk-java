@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 17 is the source/target level in pom.xml; 21 is the next LTS a
-        # customer is likely to run the jar on.
-        java: ["17", "21"]
+        # 8 is the source/target baseline in pom.xml; 17 and 21 are the
+        # current LTS runtimes customers are likely to run the jar on.
+        java: ["8", "17", "21"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

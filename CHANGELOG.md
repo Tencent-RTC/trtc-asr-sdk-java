@@ -7,9 +7,15 @@
 
 ## [未发布]
 
+### 变更
+
+- **支持 Java 8+**：编译与运行基线从 Java 17 降至 Java 8（JDK 9+ 构建自动启用 `--release 8`，确保产物严格为 Java 8 字节码，兼容 JDK 8 / 11 / 17 / 21+）；GitHub Actions CI 矩阵同步扩为 `8` / `17` / `21`。
+- 底层 HTTP 与 WebSocket 传输层从 JDK 11+ `java.net.http` 统一迁移至 `OkHttp 4.12.0`（`common.HttpTransport` 共享守护线程池与连接池，支持总超时、代理、TLS 与 RFC 6455 分片帧，并对连接错误中的 `usersig` 参数脱敏）。
+- **旧版 v2 客户端移除 `setHttpClient(java.net.http.HttpClient)`**：`com.tencent.trtcasr.asr.SentenceRecognizer` 与 `com.tencent.trtcasr.asr.FileRecognizer` 不再暴露 JDK 11 专属的 `java.net.http.HttpClient` 类型，以保证在 Java 8 上可编译与加载；`com.tencent.trtcasr.v3` 全部公开 API 保持完全兼容。
+
 ### 文档
 
-- 安装说明改为通过 JitPack 引用 GitHub tag（`com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0`）；包尚未发布到 Maven Central，原坐标与版本号 `1.2.5` 均不可用。运行要求更正为 Java 17+（与 pom 编译目标一致）。
+- 安装说明改为通过 JitPack 引用 GitHub tag（`com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0`）；包尚未发布到 Maven Central，原坐标与版本号 `1.2.5` 均不可用。运行要求更新为 Java 8+，同步更新中英文 README、v2 文档及示例代码为 Java 8 兼容写法。
 - 参数表移除暂未对外开放的请求字段（`customization_id`、`keyword_lib_id_list`、`replace_text_id`、`sentence_max_length`、`extra`）。
 
 ## [2.0.0] - 2026-10-09

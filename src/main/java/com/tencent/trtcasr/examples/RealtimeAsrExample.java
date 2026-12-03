@@ -3,7 +3,7 @@ package com.tencent.trtcasr.examples;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import com.tencent.trtcasr.asr.SpeechRecognitionListener;
 import com.tencent.trtcasr.asr.SpeechRecognitionResponse;
@@ -44,7 +44,7 @@ public class RealtimeAsrExample {
             System.out.println("[end] index=" + r.getResult().getIndex() + " text="
                     + r.getResult().getVoiceTextStr() + " (" + r.getResult().getStartTime()
                     + "-" + r.getResult().getEndTime() + "ms)");
-            for (var seg : r.getResult().getSpeakerSegments()) {
+            for (SpeechRecognitionResponse.SpeakerSegment seg : r.getResult().getSpeakerSegments()) {
                 String name = seg.getSpeakerName().isEmpty()
                         ? "spk" + seg.getSpeakerId()
                         : seg.getSpeakerName();
@@ -96,7 +96,7 @@ public class RealtimeAsrExample {
         // recognizer.setWordInfo(1);
         recognizer.start();
 
-        try (InputStream in = Files.newInputStream(Path.of(path))) {
+        try (InputStream in = Files.newInputStream(Paths.get(path))) {
             byte[] buf = new byte[6400]; // 200ms of 16kHz 16bit mono PCM
             int n;
             while ((n = in.read(buf)) > 0) {

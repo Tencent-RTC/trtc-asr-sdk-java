@@ -1,16 +1,12 @@
 package com.tencent.trtcasr.v3;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
-import java.nio.ByteBuffer;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,8 +24,16 @@ import com.tencent.trtcasr.asr.SpeechRecognitionResponse;
 import com.tencent.trtcasr.common.ASRException;
 import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.common.ErrorCodes;
+import com.tencent.trtcasr.common.HttpTransport;
 import com.tencent.trtcasr.common.SdkInfo;
 import com.tencent.trtcasr.common.UserSig;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
 
 /**
  * The main client for realtime speech recognition over the v3 protocol
@@ -144,13 +148,7 @@ public class SpeechRecognizer {
     private final Object doneMonitor = new Object();
     private final AtomicBoolean terminalReceived = new AtomicBoolean(false);
     private final AtomicBoolean finished = new AtomicBoolean(false);
-    private final StringBuilder textBuffer = new StringBuilder();
     private volatile ExecutorService callbackExecutor;
-
-    // Start-frame ack handshake state.
-    private final CountDownLatch ackLatch = new CountDownLatch(1);
-    private final AtomicReference<String> ackFrame = new AtomicReference<>();
-    private volatile boolean acked;
 
     public SpeechRecognizer(Credential credential, String engineModelType,
             SpeechRecognitionListener listener) {
@@ -356,26 +354,7 @@ public class SpeechRecognizer {
         } catch (Exception e) {
             state.set(STATE_IDLE);
             throw new ASRException(ErrorCodes.CONNECT_FAILED,
-                    "websocket connect failed: " + e.getMessage(), e);
-        }
-        state.set(STATE_RUNNING);
-
-        // The ack itself is consumed by connect; re-attach the speaker
-        // context it carried so callback-style callers see the id/status.
-        SpeechRecognitionResponse startResp =
-                SpeechRecognitionResponse.sessionStart(voiceId, speakerContinue);
-        dispatchOnCallbackThread(() -> {
-            try {
-                listener.onRecognitionStart(startResp);
-            } catch (Throwable t) {
-                handleCallbackThrowable(t);
-            }
-        });
-
-        // Begin pulling downlink frames after the ack.
-        WebSocket ws = webSocket;
-        if (ws != null) {
-            ws.request(FRAME_CREDIT);
+                    "websocket connect failed: " + HttpTransport.sanitizeErrorMessage(e.getMessage()), e);
         }
     }
 
@@ -551,8 +530,7 @@ public class SpeechRecognizer {
         // The URL carries only voice_id; auth and params travel in the start
         // frame, so the handshake stays header-free.
         String base = Credential.resolveWSEndpoint(endpoint, credential.getSite());
-        String wsUrl = base + "/asr/v3?voice_id=" + java.net.URLEncoder
-                .encode(voiceId, java.nio.charset.StandardCharsets.UTF_8);
+        String wsUrl = base + "/asr/v3?voice_id=" + HttpTransport.urlEncodeUtf8(voiceId);
 
         callbackExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
             @Override
@@ -563,74 +541,113 @@ public class SpeechRecognizer {
             }
         });
 
-        WebSocket ws;
-        try {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(HANDSHAKE_TIMEOUT)
-                    .build();
-            ws = client.newWebSocketBuilder()
-                    .connectTimeout(HANDSHAKE_TIMEOUT)
-                    .buildAsync(URI.create(wsUrl), new WsListener())
-                    .get(HANDSHAKE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-            webSocket = ws;
-        } catch (Exception e) {
-            shutdownCallbackExecutor();
-            throw new ASRException(ErrorCodes.CONNECT_FAILED,
-                    "websocket dial failed: " + e.getMessage(), e);
-        }
+        WsListener wsListener = new WsListener();
+        OkHttpClient client = HttpTransport.clientForWebSocket(HANDSHAKE_TIMEOUT, writeTimeout);
+        Request request = new Request.Builder().url(wsUrl).build();
+        WebSocket ws = client.newWebSocket(request, wsListener);
+        webSocket = ws;
 
-        // Send the start frame immediately (the server enforces a 3s
-        // deadline). Sending does not consume receive permits.
+        boolean completedHandshake = false;
         try {
-            ws.sendText(frame, true).get(writeTimeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (Exception e) {
-            close();
-            throw new ASRException(ErrorCodes.WRITE_FAILED,
-                    "send start frame failed: " + e.getMessage(), e);
-        }
-
-        // Pull the first frame (the ack) and wait for it. Resuming a speaker
-        // context in sync mode makes the server apply the stored snapshot
-        // before answering, so that path gets a longer budget.
-        ws.request(FRAME_CREDIT);
-        try {
-            if (!ackLatch.await(ackWait().toMillis(), TimeUnit.MILLISECONDS)) {
-                close();
-                throw new ASRException(ErrorCodes.READ_FAILED,
-                        "read start ack failed: ack timeout");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            close();
-            throw new ASRException(ErrorCodes.READ_FAILED, "read start ack interrupted", e);
-        }
-
-        String ack = ackFrame.get();
-        JsonNode node;
-        try {
-            node = MAPPER.readTree(ack);
-        } catch (Exception e) {
-            close();
-            throw new ASRException(ErrorCodes.SERVER_ERROR,
-                    "invalid start ack: " + e.getMessage(), e);
-        }
-        long code = node.path("code").asLong(0);
-        if (code != 0) {
-            close();
-            throw new ASRException((int) code, node.path("message").asText(""));
-        }
-        // speaker_continue is present only when the session enabled the
-        // speaker context; it carries the id to persist for a later resume.
-        JsonNode speakerContinueNode = node.path("speaker_continue");
-        if (speakerContinueNode.isObject()) {
+            boolean opened;
             try {
-                speakerContinue = MAPPER.treeToValue(speakerContinueNode, SpeakerContinue.class);
-            } catch (Exception e) {
-                speakerContinue = null;
+                opened = wsListener.openLatch.await(
+                        HANDSHAKE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ASRException(ErrorCodes.CONNECT_FAILED,
+                        "websocket dial interrupted", e);
             }
+            Throwable openErr = wsListener.openFailure.get();
+            if (!opened || openErr != null || !wsListener.opened.get()) {
+                String detail = openErr != null
+                        ? HttpTransport.sanitizeErrorMessage(openErr.getMessage())
+                        : "handshake timeout";
+                throw new ASRException(ErrorCodes.CONNECT_FAILED,
+                        "websocket dial failed: " + detail, openErr);
+            }
+
+            // Send the start frame immediately (the server enforces a 3s deadline).
+            if (!ws.send(frame)) {
+                throw new ASRException(ErrorCodes.WRITE_FAILED,
+                        "send start frame failed: connection closed");
+            }
+
+            // Wait for the server's first frame (the ack). Resuming a speaker
+            // context in sync mode makes the server apply the stored snapshot
+            // before answering, so that path gets a longer budget.
+            try {
+                if (!wsListener.ackLatch.await(ackWait().toMillis(), TimeUnit.MILLISECONDS)) {
+                    throw new ASRException(ErrorCodes.READ_FAILED,
+                            "read start ack failed: ack timeout");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ASRException(ErrorCodes.READ_FAILED, "read start ack interrupted", e);
+            }
+
+            Throwable ackErr = wsListener.ackFailure.get();
+            String ack = wsListener.ackFrame.get();
+            if (ack == null || ack.isEmpty()) {
+                if (ackErr instanceof ASRException) {
+                    throw (ASRException) ackErr;
+                }
+                String detail = ackErr != null
+                        ? HttpTransport.sanitizeErrorMessage(ackErr.getMessage())
+                        : "connection closed before start ack";
+                throw new ASRException(ErrorCodes.SERVER_ERROR,
+                        "invalid start ack: " + detail, ackErr);
+            }
+
+            JsonNode node;
+            try {
+                node = MAPPER.readTree(ack);
+            } catch (Exception e) {
+                throw new ASRException(ErrorCodes.SERVER_ERROR,
+                        "invalid start ack: " + e.getMessage(), e);
+            }
+            if (node == null || !node.isObject()) {
+                throw new ASRException(ErrorCodes.SERVER_ERROR, "invalid start ack: not a JSON object");
+            }
+            long code = node.path("code").asLong(0);
+            if (code != 0) {
+                throw new ASRException((int) code, node.path("message").asText(""));
+            }
+            // speaker_continue is present only when the session enabled the
+            // speaker context; it carries the id to persist for a later resume.
+            JsonNode speakerContinueNode = node.path("speaker_continue");
+            if (speakerContinueNode.isObject()) {
+                try {
+                    speakerContinue = MAPPER.treeToValue(speakerContinueNode, SpeakerContinue.class);
+                } catch (Exception e) {
+                    speakerContinue = null;
+                }
+            }
+
+            // Mark RUNNING and queue onRecognitionStart BEFORE releasing
+            // postAckLatch, so the reader thread delivers any immediately
+            // following result/final frames strictly after onRecognitionStart
+            // and never races with state transitioning to RUNNING.
+            state.set(STATE_RUNNING);
+            final SpeechRecognitionResponse startResp =
+                    SpeechRecognitionResponse.sessionStart(voiceId, speakerContinue);
+            dispatchOnCallbackThread(() -> {
+                try {
+                    listener.onRecognitionStart(startResp);
+                } catch (Throwable t) {
+                    handleCallbackThrowable(t);
+                }
+            });
+            wsListener.sessionAccepted = true;
+            completedHandshake = true;
+        } finally {
+            if (!completedHandshake) {
+                wsListener.handshakeAborted.set(true);
+                close();
+                shutdownCallbackExecutor();
+            }
+            wsListener.postAckLatch.countDown();
         }
-        // The ack frame never carries a result per the protocol; a defensive
-        // ack-with-result is consumed here.
     }
 
     /**
@@ -663,12 +680,9 @@ public class SpeechRecognizer {
             if (state.get() != STATE_RUNNING) {
                 throw new ASRException(ErrorCodes.NOT_STARTED, "recognizer not running");
             }
-            try {
-                ws.sendBinary(ByteBuffer.wrap(data), true)
-                        .get(writeTimeout.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (Exception e) {
+            if (!ws.send(ByteString.of(data))) {
                 throw new ASRException(ErrorCodes.WRITE_FAILED,
-                        "write audio data failed: " + e.getMessage(), e);
+                        "write audio data failed: connection closed or send queue full");
             }
         }
     }
@@ -692,11 +706,8 @@ public class SpeechRecognizer {
         Exception sendFailure = null;
         synchronized (writeLock) {
             if (state.get() != STATE_STOPPED) {
-                try {
-                    ws.sendText("{\"type\":\"end\"}", true)
-                            .get(writeTimeout.toMillis(), TimeUnit.MILLISECONDS);
-                } catch (Exception e) {
-                    sendFailure = e;
+                if (!ws.send("{\"type\":\"end\"}")) {
+                    sendFailure = new IOException("connection closed");
                 }
             }
         }
@@ -734,13 +745,15 @@ public class SpeechRecognizer {
                     if (terminalReceived.get()) {
                         break;
                     }
-                    long remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
-                    if (remainingMs <= 0) {
+                    long remainingNanos = deadlineNanos - System.nanoTime();
+                    if (remainingNanos <= 0) {
                         close();
                         doneLatch.await(300, TimeUnit.MILLISECONDS);
                         return;
                     }
-                    doneMonitor.wait(remainingMs);
+                    long waitMs = remainingNanos / 1_000_000L;
+                    int waitNanos = (int) (remainingNanos % 1_000_000L);
+                    doneMonitor.wait(waitMs, waitNanos);
                 }
             }
             doneLatch.await();
@@ -761,7 +774,7 @@ public class SpeechRecognizer {
         webSocket = null;
         if (ws != null) {
             try {
-                ws.abort();
+                ws.cancel();
             } catch (Throwable ignored) {
                 // Best-effort.
             }
@@ -788,6 +801,7 @@ public class SpeechRecognizer {
     }
 
     private void handleCallbackThrowable(Throwable t) {
+        markTerminalReceived();
         finish();
         safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
                 "recovered from panic in listener callback: " + t));
@@ -831,17 +845,6 @@ public class SpeechRecognizer {
         }
     }
 
-    /**
-     * Server frames are pulled without a manual credit window. A close frame
-     * is delivered by the JDK without needing a request, so a one-frame
-     * credit window lets a close overtake a terminal text frame that has
-     * already arrived: onClose then runs first, shuts the callback executor
-     * down, and the terminal frame is never delivered — the caller sees
-     * neither onRecognitionComplete nor onFail. Requesting an unbounded
-     * number of frames keeps delivery in arrival order.
-     */
-    private static final long FRAME_CREDIT = Long.MAX_VALUE;
-
     private static Duration clampTimeout(Duration v, Duration min, Duration max, Duration dflt) {
         if (v == null || v.isZero() || v.isNegative()) {
             return dflt;
@@ -855,105 +858,152 @@ public class SpeechRecognizer {
         return v;
     }
 
-    /** WebSocket.Listener bridging incoming frames onto the callback thread. */
-    private class WsListener implements WebSocket.Listener {
+    /** OkHttp WebSocketListener bridging incoming frames onto the callback thread. */
+    private class WsListener extends WebSocketListener {
+        final CountDownLatch openLatch = new CountDownLatch(1);
+        final AtomicBoolean opened = new AtomicBoolean(false);
+        final AtomicReference<Throwable> openFailure = new AtomicReference<>();
+
+        final CountDownLatch ackLatch = new CountDownLatch(1);
+        final AtomicReference<String> ackFrame = new AtomicReference<>();
+        final AtomicReference<Throwable> ackFailure = new AtomicReference<>();
+        final CountDownLatch postAckLatch = new CountDownLatch(1);
+        final AtomicBoolean handshakeAborted = new AtomicBoolean(false);
+        final AtomicBoolean closeHandled = new AtomicBoolean(false);
+        volatile boolean acked;
+        volatile boolean sessionAccepted;
+
         @Override
-        public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
-            final String text;
-            synchronized (textBuffer) {
-                textBuffer.append(data);
-                if (!last) {
-                    ws.request(FRAME_CREDIT);
-                    return null;
-                }
-                text = textBuffer.toString();
-                textBuffer.setLength(0);
+        public void onOpen(WebSocket ws, Response response) {
+            webSocket = ws;
+            opened.set(true);
+            openLatch.countDown();
+            if (handshakeAborted.get()) {
+                ws.cancel();
+            }
+        }
+
+        @Override
+        public void onMessage(WebSocket ws, String text) {
+            if (handshakeAborted.get()) {
+                return;
             }
             if (!acked) {
                 // The first frame is the start-frame acknowledgement; hand it
-                // to start() directly (do not pull further frames yet).
+                // to start() directly and wait until start() finishes
+                // validating it and enqueuing onRecognitionStart.
                 ackFrame.set(text);
                 acked = true;
                 ackLatch.countDown();
-                return null;
+                awaitPostAck();
+                return;
+            }
+            if (!sessionAccepted) {
+                return;
             }
             dispatchOnCallbackThread(() -> handleText(text));
-            return null;
         }
 
         @Override
-        public CompletionStage<?> onBinary(WebSocket ws, ByteBuffer data, boolean last) {
+        public void onMessage(WebSocket ws, ByteString bytes) {
+            if (handshakeAborted.get()) {
+                return;
+            }
+            if (!acked) {
+                ackFailure.compareAndSet(null, new ASRException(
+                        ErrorCodes.READ_FAILED, "unmarshal response failed: unexpected binary frame"));
+                acked = true;
+                ackLatch.countDown();
+                return;
+            }
+            if (!sessionAccepted) {
+                return;
+            }
             dispatchOnCallbackThread(() -> safeOnFail(null, new ASRException(
                     ErrorCodes.READ_FAILED, "unmarshal response failed: unexpected binary frame")));
-            ws.request(FRAME_CREDIT);
-            return null;
         }
 
         @Override
-        public CompletionStage<?> onPing(WebSocket ws, ByteBuffer message) {
-            ws.request(FRAME_CREDIT);
-            return null;
+        public void onClosing(WebSocket ws, int code, String reason) {
+            ws.close(1000, null);
+            handleDisconnect(code, reason, null);
         }
 
         @Override
-        public CompletionStage<?> onPong(WebSocket ws, ByteBuffer message) {
-            ws.request(FRAME_CREDIT);
-            return null;
+        public void onClosed(WebSocket ws, int code, String reason) {
+            handleDisconnect(code, reason, null);
         }
 
         @Override
-        public CompletionStage<?> onClose(WebSocket ws, int statusCode, String reason) {
-            dispatchOnCallbackThread(() -> {
-                if (!acked) {
-                    // Failed before the ack: start() owns the error path.
-                    ackFrame.set("");
-                    ackLatch.countDown();
-                    signalDone();
-                    return;
+        public void onFailure(WebSocket ws, Throwable error, Response response) {
+            if (openLatch.getCount() > 0) {
+                openFailure.compareAndSet(null, error);
+                openLatch.countDown();
+            }
+            handleDisconnect(-1, null, error);
+        }
+
+        private void awaitPostAck() {
+            try {
+                postAckLatch.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private void handleDisconnect(final int code, final String reason, final Throwable error) {
+            if (!closeHandled.compareAndSet(false, true)) {
+                return;
+            }
+            if (handshakeAborted.get()) {
+                ackLatch.countDown();
+                return;
+            }
+            if (!acked) {
+                // Failed before the ack: start() owns the error path.
+                if (error != null) {
+                    ackFailure.compareAndSet(null, error);
                 }
+                ackFrame.compareAndSet(null, "");
+                ackLatch.countDown();
+                return;
+            }
+            awaitPostAck();
+            if (!sessionAccepted) {
+                return;
+            }
+            dispatchOnCallbackThread(() -> {
                 if (state.get() >= STATE_STOPPING) {
                     // We asked to stop, so a close is expected — but only
                     // after the terminal response was delivered. Without this
-                    // check a close that overtakes the terminal frame ends the
-                    // session with neither onRecognitionComplete nor onFail,
+                    // check a close that arrives before the terminal frame ends
+                    // the session with neither onRecognitionComplete nor onFail,
                     // making a truncated session look like a silent success.
                     if (!terminalReceived.get()) {
-                        safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
-                                "connection closed by server before the final response: "
-                                        + statusCode + " " + reason));
+                        if (error != null) {
+                            safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
+                                    "read message failed before the final response: "
+                                            + HttpTransport.sanitizeErrorMessage(error.getMessage()),
+                                    error));
+                        } else {
+                            safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
+                                    "connection closed by server before the final response: "
+                                            + code + " " + reason));
+                        }
                     }
                     signalDone();
                     return;
                 }
                 finish();
-                safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
-                        "connection closed by server: " + statusCode + " " + reason));
-                signalDone();
-            });
-            return null;
-        }
-
-        @Override
-        public void onError(WebSocket ws, Throwable error) {
-            dispatchOnCallbackThread(() -> {
-                if (!acked) {
-                    ackFrame.set("");
-                    ackLatch.countDown();
-                    signalDone();
-                    return;
+                if (error != null) {
+                    safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
+                            "read message failed: "
+                                    + HttpTransport.sanitizeErrorMessage(error.getMessage()),
+                            error));
+                } else {
+                    safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
+                            "connection closed by server: " + code + " " + reason));
                 }
-                if (state.get() >= STATE_STOPPING) {
-                    if (!terminalReceived.get()) {
-                        safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
-                                "read message failed before the final response: "
-                                        + error.getMessage(), error));
-                    }
-                    signalDone();
-                    return;
-                }
-                finish();
-                safeOnFail(null, new ASRException(ErrorCodes.READ_FAILED,
-                        "read message failed: " + error.getMessage(), error));
                 signalDone();
             });
         }
@@ -963,11 +1013,6 @@ public class SpeechRecognizer {
                 handleTextInner(text);
             } catch (Throwable t) {
                 handleCallbackThrowable(t);
-                return;
-            }
-            WebSocket ws = webSocket;
-            if (ws != null && doneLatch.getCount() != 0) {
-                ws.request(FRAME_CREDIT);
             }
         }
 
@@ -992,16 +1037,16 @@ public class SpeechRecognizer {
             }
 
             if (resp.getCode() != 0) {
-                finish();
                 markTerminalReceived();
+                finish();
                 safeOnFail(resp, new ASRException(resp.getCode(), resp.getMessage()));
                 signalDone();
                 return;
             }
 
             if (resp.getFinalFlag() == 1) {
-                finish();
                 markTerminalReceived();
+                finish();
                 dispatchEvent(resp);
                 safeComplete(resp);
                 signalDone();

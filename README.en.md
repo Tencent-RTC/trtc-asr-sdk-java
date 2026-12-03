@@ -371,9 +371,9 @@ recognizer.setSpeakerDiarization(Wire.SPEAKER_DIARIZATION_CLUSTER); // 1: anonym
 
 // Voiceprint role authentication (returns role names):
 // recognizer.setSpeakerDiarization(Wire.SPEAKER_DIARIZATION_VOICEPRINT); // 3
-// recognizer.setSpeakerRoles(List.of(
+// recognizer.setSpeakerRoles(java.util.Collections.singletonList(
 //     new SpeakerRole("teacher", "https://example.com/teacher.wav")));
-// recognizer.setVoiceprintIds(List.of("vp-1")); // enrolled voiceprints
+// recognizer.setVoiceprintIds(java.util.Collections.singletonList("vp-1")); // enrolled voiceprints
 // recognizer.setSpeakerNumber(2);               // 0 = auto detect; works for both modes
 
 // In the callback:
@@ -466,7 +466,7 @@ Not yet published to Maven Central; reference the GitHub tag through [JitPack](h
 
 Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0'`.
 
-**Requires**: Java 17+
+**Requires**: Java 8+
 
 ## Quick start
 
@@ -513,7 +513,7 @@ recognizer.stop(); // sends {"type":"end"} and waits for final
 Credential credential = Wire.newCredential(1400000000, "your-sdk-secret-key");
 SentenceRecognizer recognizer = new SentenceRecognizer(credential);
 
-byte[] data = Files.readAllBytes(Path.of("audio.pcm"));
+byte[] data = Files.readAllBytes(Paths.get("audio.pcm"));
 TranscribeRequest req = new TranscribeRequest();
 req.engineModelType = "bigmodel";
 req.voiceFormat = "pcm";

@@ -392,46 +392,55 @@ public class V3SpeechRecognizerTest {
         }
     }
 
+    private static final class OptionCase {
+        final String name;
+        final java.util.function.Consumer<SpeechRecognizer> apply;
+
+        OptionCase(String name, java.util.function.Consumer<SpeechRecognizer> apply) {
+            this.name = name;
+            this.apply = apply;
+        }
+    }
+
     @Test
     public void localValidationRejectsOutOfRangeOptions() {
-        String longVoiceId = "x".repeat(Wire.MAX_VOICE_ID_LEN + 1);
-        record Case(String name, java.util.function.Consumer<SpeechRecognizer> apply) {
-        }
-        List<Case> cases = Arrays.asList(
-                new Case("voice_id too long", r -> r.setVoiceId(longVoiceId)),
-                new Case("max_speak_time too small", r -> r.setMaxSpeakTime(1000)),
-                new Case("max_speak_time too large", r -> r.setMaxSpeakTime(90001)),
-                new Case("vad_silence_time too small", r -> r.setVadSilenceTime(100)),
-                new Case("vad_silence_time too large", r -> r.setVadSilenceTime(2001)),
-                new Case("needvad invalid", r -> r.setNeedVad(2)),
-                new Case("convert_num_mode invalid", r -> r.setConvertNumMode(2)),
-                new Case("filter_dirty invalid", r -> r.setFilterDirty(3)),
-                new Case("filter_modal invalid", r -> r.setFilterModal(3)),
-                new Case("filter_punc invalid", r -> r.setFilterPunc(2)),
-                new Case("word_info invalid", r -> r.setWordInfo(3)),
-                new Case("word_with_space invalid", r -> r.setWordWithSpace(2)),
-                new Case("voice_format invalid", r -> r.setVoiceFormat(2)),
-                new Case("input_sample_rate invalid", r -> r.setInputSampleRate(16000)),
-                new Case("filter_empty_result invalid", r -> r.setFilterEmptyResult(2)),
-                new Case("vad_level invalid", r -> r.setVadLevel(2)),
-                new Case("noise_threshold out of range", r -> r.setNoiseThreshold(4.1)),
-                new Case("diarization invalid", r -> r.setSpeakerDiarization(2)),
-                new Case("enable_speaker_context invalid", r -> {
+        String longVoiceId = String.join("",
+                java.util.Collections.nCopies(Wire.MAX_VOICE_ID_LEN + 1, "x"));
+        List<OptionCase> cases = Arrays.asList(
+                new OptionCase("voice_id too long", r -> r.setVoiceId(longVoiceId)),
+                new OptionCase("max_speak_time too small", r -> r.setMaxSpeakTime(1000)),
+                new OptionCase("max_speak_time too large", r -> r.setMaxSpeakTime(90001)),
+                new OptionCase("vad_silence_time too small", r -> r.setVadSilenceTime(100)),
+                new OptionCase("vad_silence_time too large", r -> r.setVadSilenceTime(2001)),
+                new OptionCase("needvad invalid", r -> r.setNeedVad(2)),
+                new OptionCase("convert_num_mode invalid", r -> r.setConvertNumMode(2)),
+                new OptionCase("filter_dirty invalid", r -> r.setFilterDirty(3)),
+                new OptionCase("filter_modal invalid", r -> r.setFilterModal(3)),
+                new OptionCase("filter_punc invalid", r -> r.setFilterPunc(2)),
+                new OptionCase("word_info invalid", r -> r.setWordInfo(3)),
+                new OptionCase("word_with_space invalid", r -> r.setWordWithSpace(2)),
+                new OptionCase("voice_format invalid", r -> r.setVoiceFormat(2)),
+                new OptionCase("input_sample_rate invalid", r -> r.setInputSampleRate(16000)),
+                new OptionCase("filter_empty_result invalid", r -> r.setFilterEmptyResult(2)),
+                new OptionCase("vad_level invalid", r -> r.setVadLevel(2)),
+                new OptionCase("noise_threshold out of range", r -> r.setNoiseThreshold(4.1)),
+                new OptionCase("diarization invalid", r -> r.setSpeakerDiarization(2)),
+                new OptionCase("enable_speaker_context invalid", r -> {
                     r.setSpeakerDiarization(Wire.SPEAKER_DIARIZATION_CLUSTER);
                     r.setEnableSpeakerContext(3);
                 }),
-                new Case("enable_speaker_context without diarization",
+                new OptionCase("enable_speaker_context without diarization",
                         r -> r.setEnableSpeakerContext(Wire.SPEAKER_CONTEXT_SYNC)));
-        for (Case tc : cases) {
+        for (OptionCase tc : cases) {
             SpeechRecognizer r = new SpeechRecognizer(credential(), "16k_zh_en",
                     new RecordingListener());
             r.setEndpoint("ws://127.0.0.1:1"); // unreachable; validation fails first
-            tc.apply().accept(r);
+            tc.apply.accept(r);
             try {
                 r.start();
-                fail(tc.name() + " must fail locally");
+                fail(tc.name + " must fail locally");
             } catch (ASRException e) {
-                assertEquals(ErrorCodes.INVALID_PARAM, e.getCode(), tc.name());
+                assertEquals(ErrorCodes.INVALID_PARAM, e.getCode(), tc.name);
             }
         }
 

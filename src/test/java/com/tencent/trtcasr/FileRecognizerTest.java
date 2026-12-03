@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -190,8 +191,8 @@ class FileRecognizerTest {
             req.setUrl("https://example.com/call.wav");
             req.setSpeakerDiarization(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT);
             req.setSpeakerNumber(2);
-            req.setSpeakerRoles(List.of(new SpeakerRole("teacher", "https://example.com/a.wav")));
-            req.setVoiceprintIds(List.of("vp-1"));
+            req.setSpeakerRoles(Collections.singletonList(new SpeakerRole("teacher", "https://example.com/a.wav")));
+            req.setVoiceprintIds(Collections.singletonList("vp-1"));
             req.setVadLevel(0);
             req.setNoiseThreshold(1.5);
 

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,22 @@ class ParamsValidatorTest {
         return new SpeakerRole("teacher", "https://example.com/a.wav");
     }
 
+    private static final class DiarizationCase {
+        final int mode;
+        final int number;
+        final List<SpeakerRole> roles;
+        final List<String> ids;
+        final String want;
+
+        DiarizationCase(int mode, int number, List<SpeakerRole> roles, List<String> ids, String want) {
+            this.mode = mode;
+            this.number = number;
+            this.roles = roles;
+            this.ids = ids;
+            this.want = want;
+        }
+    }
+
     @Test
     void diarizationValidCases() {
         assertDoesNotThrow(() -> ParamsValidator.validateSpeakerDiarization(
@@ -29,43 +47,42 @@ class ParamsValidatorTest {
                 SignatureParams.SPEAKER_DIARIZATION_CLUSTER, 2, null, null));
         assertDoesNotThrow(() -> ParamsValidator.validateSpeakerDiarization(
                 SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 2,
-                List.of(validRole()), List.of("vp-1")));
+                Collections.singletonList(validRole()), Collections.singletonList("vp-1")));
     }
 
     @Test
     void diarizationInvalidCases() {
-        record Case(int mode, int number, List<SpeakerRole> roles, List<String> ids,
-                String want) {
-        }
-        List<Case> cases = List.of(
-                new Case(2, 0, null, null, "SpeakerDiarization must be 0"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_CLUSTER, -1, null, null,
+        List<DiarizationCase> cases = Arrays.asList(
+                new DiarizationCase(2, 0, null, null, "SpeakerDiarization must be 0"),
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_CLUSTER, -1, null, null,
                         "SpeakerNumber must be >= 0"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_CLUSTER, 0, List.of(validRole()),
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_CLUSTER, 0,
+                        Collections.singletonList(validRole()),
                         null, "require SpeakerDiarization=3"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_OFF, 0, null, List.of("vp-1"),
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_OFF, 0, null,
+                        Collections.singletonList("vp-1"),
                         "require SpeakerDiarization=3"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
-                        List.of(new SpeakerRole("", "https://example.com/a.wav")), null,
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
+                        Collections.singletonList(new SpeakerRole("", "https://example.com/a.wav")), null,
                         "RoleName is empty"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
-                        List.of(new SpeakerRole("teacher", "")), null, "AudioUrl is empty"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
-                        List.of(new SpeakerRole("teacher", "file:///etc/passwd")), null,
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
+                        Collections.singletonList(new SpeakerRole("teacher", "")), null, "AudioUrl is empty"),
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
+                        Collections.singletonList(new SpeakerRole("teacher", "file:///etc/passwd")), null,
                         "must use http or https"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
-                        List.of(new SpeakerRole("teacher", "https:///a.wav")), null,
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
+                        Collections.singletonList(new SpeakerRole("teacher", "https:///a.wav")), null,
                         "has no host"),
-                new Case(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0, null,
-                        List.of(""), "VoiceprintIds[0] is empty"));
+                new DiarizationCase(SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0, null,
+                        Collections.singletonList(""), "VoiceprintIds[0] is empty"));
 
-        for (Case c : cases) {
+        for (DiarizationCase c : cases) {
             ASRException err = assertThrows(ASRException.class,
                     () -> ParamsValidator.validateSpeakerDiarization(
-                            c.mode(), c.number(), c.roles(), c.ids()),
-                    "case: " + c.want());
-            assertTrue(err.getMessage().contains(c.want()),
-                    "error should contain " + c.want() + ": " + err.getMessage());
+                            c.mode, c.number, c.roles, c.ids),
+                    "case: " + c.want);
+            assertTrue(err.getMessage().contains(c.want),
+                    "error should contain " + c.want + ": " + err.getMessage());
         }
     }
 
@@ -75,7 +92,7 @@ class ParamsValidatorTest {
         // own network and stay fetchable for the service.
         assertDoesNotThrow(() -> ParamsValidator.validateSpeakerDiarization(
                 SignatureParams.SPEAKER_DIARIZATION_VOICEPRINT, 0,
-                List.of(new SpeakerRole("teacher", "http://192.168.1.10/a.wav")), null));
+                Collections.singletonList(new SpeakerRole("teacher", "http://192.168.1.10/a.wav")), null));
     }
 
     @Test

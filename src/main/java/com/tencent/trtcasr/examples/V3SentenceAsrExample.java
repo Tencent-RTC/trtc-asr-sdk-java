@@ -1,7 +1,7 @@
 package com.tencent.trtcasr.examples;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.v3.SentenceRecognizer;
@@ -47,7 +47,7 @@ public class V3SentenceAsrExample {
         Credential credential = Wire.newCredential(sdkAppId, secretKey);
         SentenceRecognizer recognizer = new SentenceRecognizer(credential);
 
-        byte[] data = Files.readAllBytes(Path.of(path));
+        byte[] data = Files.readAllBytes(Paths.get(path));
         TranscribeRequest req = new TranscribeRequest();
         req.engineModelType = engine;
         req.voiceFormat = "pcm";

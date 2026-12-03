@@ -1,7 +1,7 @@
 package com.tencent.trtcasr.examples;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import com.tencent.trtcasr.asr.FileRecognizer;
 import com.tencent.trtcasr.asr.SentenceRecognizer;
@@ -65,15 +65,15 @@ public class FileAsrExample {
                 req.setUrl(args[1]);
                 taskId = recognizer.createTask(req);
             } else {
-                byte[] data = Files.readAllBytes(Path.of(args[0]));
+                byte[] data = Files.readAllBytes(Paths.get(args[0]));
                 taskId = recognizer.createTaskFromDataWithOptions(data, req);
             }
             System.out.println("task submitted: " + taskId);
 
-            var status = recognizer.waitForResult(taskId);
+            FileRecognizer.TaskStatus status = recognizer.waitForResult(taskId);
             System.out.println("result: " + status.getResult());
             System.out.println("audio duration: " + status.getAudioDuration() + " s");
-            for (var d : status.getResultDetail()) {
+            for (FileRecognizer.SentenceDetail d : status.getResultDetail()) {
                 String speaker;
                 if (!d.getSpeakerRoleName().isEmpty()) {
                     speaker = d.getSpeakerRoleName();

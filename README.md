@@ -370,9 +370,9 @@ recognizer.setSpeakerDiarization(Wire.SPEAKER_DIARIZATION_CLUSTER); // 1：匿�
 
 // 声纹角色认证（返回角色名）：
 // recognizer.setSpeakerDiarization(Wire.SPEAKER_DIARIZATION_VOICEPRINT); // 3
-// recognizer.setSpeakerRoles(List.of(
+// recognizer.setSpeakerRoles(java.util.Collections.singletonList(
 //     new SpeakerRole("teacher", "https://example.com/teacher.wav")));
-// recognizer.setVoiceprintIds(List.of("vp-1")); // 已注册声纹
+// recognizer.setVoiceprintIds(java.util.Collections.singletonList("vp-1")); // 已注册声纹
 // recognizer.setSpeakerNumber(2);               // 0 = 自动检测；两种分离模式都生效
 
 // 回调里读取：
@@ -470,7 +470,7 @@ recognizer.start(); // 首响应 continue_status=resumed 表示说话人锚点�
 
 Gradle：`repositories { maven { url 'https://jitpack.io' } }`，依赖写 `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0'`。
 
-**要求**：Java 17+
+**要求**：Java 8+
 
 ## 快速开始
 
@@ -527,7 +527,7 @@ import com.tencent.trtcasr.v3.Wire;
 Credential credential = Wire.newCredential(1400000000, "your-sdk-secret-key");
 SentenceRecognizer recognizer = new SentenceRecognizer(credential);
 
-byte[] data = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("audio.pcm"));
+byte[] data = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("audio.pcm"));
 TranscribeRequest req = new TranscribeRequest();
 req.engineModelType = "bigmodel";
 req.voiceFormat = "pcm";

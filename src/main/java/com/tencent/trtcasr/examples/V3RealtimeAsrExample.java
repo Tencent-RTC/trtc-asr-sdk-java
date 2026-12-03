@@ -1,7 +1,7 @@
 package com.tencent.trtcasr.examples;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 
 import com.tencent.trtcasr.asr.SpeechRecognitionListener;
@@ -127,7 +127,7 @@ public class V3RealtimeAsrExample {
                     + "\") — reuse it as the 5th argument");
         }
 
-        byte[] data = Files.readAllBytes(Path.of(path));
+        byte[] data = Files.readAllBytes(Paths.get(path));
         final int sliceSize = 6400; // 200ms of 16kHz 16bit mono PCM
         // The server rate-limits to at most 3s of audio per 1s wall-clock
         // (error 4000): keep the pacing when enlarging the buffer.

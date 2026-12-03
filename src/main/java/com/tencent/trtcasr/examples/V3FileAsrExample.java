@@ -1,7 +1,7 @@
 package com.tencent.trtcasr.examples;
 
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import com.tencent.trtcasr.common.Credential;
 import com.tencent.trtcasr.v3.CreateTranscriptionRequest;
@@ -63,7 +63,7 @@ public class V3FileAsrExample {
             req.url = args[1];
             taskId = recognizer.createTask(req);
         } else {
-            byte[] data = Files.readAllBytes(Path.of(args[0]));
+            byte[] data = Files.readAllBytes(Paths.get(args[0]));
             taskId = recognizer.createTaskFromDataWithOptions(data, req);
         }
         System.out.println("Task created: " + taskId);
