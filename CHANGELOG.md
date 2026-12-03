@@ -17,9 +17,13 @@
 - 底层 HTTP 与 WebSocket 传输层从 JDK 11+ `java.net.http` 统一迁移至 `OkHttp 4.12.0`（`common.HttpTransport` 共享守护线程池与连接池，支持总超时、代理、TLS 与 RFC 6455 分片帧，并对连接错误中的 `usersig` 参数脱敏）。
 - **旧版 v2 客户端移除 `setHttpClient(java.net.http.HttpClient)`**：`com.tencent.trtcasr.asr.SentenceRecognizer` 与 `com.tencent.trtcasr.asr.FileRecognizer` 不再暴露 JDK 11 专属的 `java.net.http.HttpClient` 类型，以保证在 Java 8 上可编译与加载；`com.tencent.trtcasr.v3` 全部公开 API 保持完全兼容。
 
+### 修复
+
+- 放开 OkHttp `Dispatcher` 单 host 并发上限并扩大连接池空闲容量，避免单机高并发实时 WebSocket 识别受限；补齐 `stop()` 超时/发送失败路径的回调线程回收、纳秒级等待精度、`ws.cancel()` 二次回调竞态修复及 HTTP 识别器配置字段 `volatile` 可见性。
+
 ### 文档
 
-- 安装说明改为通过 JitPack 引用 GitHub tag（`com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0`）；包尚未发布到 Maven Central，原坐标与版本号 `1.2.5` 均不可用。运行要求更新为 Java 8+，同步更新中英文 README、v2 文档及示例代码为 Java 8 兼容写法。
+- 安装说明改为通过 JitPack 引用 GitHub tag（`com.github.Tencent-RTC:trtc-asr-sdk-java:v2.1.0`）；补充 Java 8 / Spring Boot 2.x（`okhttp3.version` 覆写）使用提示及极速版 Header 鉴权 + JSON 报文接入文档，同步更新中英文 README、v2 文档及示例代码为 Java 8 兼容写法。
 - 参数表移除暂未对外开放的请求字段（`customization_id`、`keyword_lib_id_list`、`replace_text_id`、`sentence_max_length`、`extra`）。
 
 ## [2.0.0] - 2026-10-09

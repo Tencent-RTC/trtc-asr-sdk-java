@@ -612,11 +612,11 @@ recognizer.start(); // 首响应 continue_status=resumed 表示说话人锚点�
 <dependency>
   <groupId>com.github.Tencent-RTC</groupId>
   <artifactId>trtc-asr-sdk-java</artifactId>
-  <version>v2.0.0</version>
+  <version>v2.1.0</version>
 </dependency>
 ```
 
-Gradle：`repositories { maven { url 'https://jitpack.io' } }`，依赖写 `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0'`。
+Gradle：`repositories { maven { url 'https://jitpack.io' } }`，依赖写 `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.1.0'`。
 
 **要求**：Java 8+
 

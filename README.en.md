@@ -608,11 +608,11 @@ Not yet published to Maven Central; reference the GitHub tag through [JitPack](h
 <dependency>
   <groupId>com.github.Tencent-RTC</groupId>
   <artifactId>trtc-asr-sdk-java</artifactId>
-  <version>v2.0.0</version>
+  <version>v2.1.0</version>
 </dependency>
 ```
 
-Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.0.0'`.
+Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.1.0'`.
 
 **Requires**: Java 8+
 
