@@ -49,8 +49,8 @@ public class FileRecognizer {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Credential credential;
-    private String endpoint = "";
-    private Duration requestTimeout = Duration.ofSeconds(60);
+    private volatile String endpoint = "";
+    private volatile Duration requestTimeout = Duration.ofSeconds(60);
 
     public FileRecognizer(Credential credential) {
         this.credential = credential;

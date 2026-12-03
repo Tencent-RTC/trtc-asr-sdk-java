@@ -55,12 +55,12 @@ public class FlashRecognizer {
             new HashSet<String>(Arrays.asList("s16le", "u8")));
 
     private final Credential credential;
-    private String endpoint = "";
+    private volatile String endpoint = "";
     /**
      * Total timeout budget: up to 170s upload read allowance for 150MB JSON body
      * plus 600s max server proxy budget plus 5s margin.
      */
-    private Duration timeout = Duration.ofSeconds(775);
+    private volatile Duration timeout = Duration.ofSeconds(775);
 
     public FlashRecognizer(Credential credential) {
         this.credential = credential;

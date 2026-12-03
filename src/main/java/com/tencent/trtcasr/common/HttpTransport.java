@@ -57,15 +57,16 @@ public final class HttpTransport {
                     }
                 });
         Dispatcher dispatcher = new Dispatcher(executor);
-        // OkHttp defaults to 64 total / 5 per host, which would throttle
-        // concurrent realtime WebSocket handshakes or parallel offline calls
-        // against the single ASR host.
-        dispatcher.setMaxRequests(1024);
-        dispatcher.setMaxRequestsPerHost(512);
+        // Each live OkHttp WebSocket occupies a Dispatcher async slot for the
+        // lifetime of its reader loop. Remove OkHttp's small defaults (64 / 5)
+        // so high-concurrency servers can run thousands of concurrent streams
+        // against the same ASR host without SDK-side throttling.
+        dispatcher.setMaxRequests(Integer.MAX_VALUE);
+        dispatcher.setMaxRequestsPerHost(Integer.MAX_VALUE);
 
         return new OkHttpClient.Builder()
                 .dispatcher(dispatcher)
-                .connectionPool(new ConnectionPool(64, 5, TimeUnit.MINUTES))
+                .connectionPool(new ConnectionPool(128, 5, TimeUnit.MINUTES))
                 // Do not silently retry non-idempotent POST requests (e.g. task creation).
                 .retryOnConnectionFailure(false)
                 .build();

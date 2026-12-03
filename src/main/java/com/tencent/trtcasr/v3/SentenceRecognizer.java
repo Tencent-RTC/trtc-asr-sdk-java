@@ -28,8 +28,8 @@ public class SentenceRecognizer {
     private static final int MAX_AUDIO_SIZE = 3 * 1024 * 1024;
 
     private final Credential credential;
-    private String endpoint = "";
-    private Duration timeout = Duration.ofSeconds(30);
+    private volatile String endpoint = "";
+    private volatile Duration timeout = Duration.ofSeconds(30);
 
     public SentenceRecognizer(Credential credential) {
         this.credential = credential;

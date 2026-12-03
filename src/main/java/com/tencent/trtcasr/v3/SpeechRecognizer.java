@@ -664,6 +664,9 @@ public class SpeechRecognizer {
 
     /** Sends one audio frame (binary, ≤256KB) to the ASR service. */
     public void write(byte[] data) throws ASRException {
+        if (data == null) {
+            throw ASRException.invalidParam("audio data is null");
+        }
         if (state.get() != STATE_RUNNING) {
             throw new ASRException(ErrorCodes.NOT_STARTED, "recognizer not running");
         }
@@ -718,13 +721,17 @@ public class SpeechRecognizer {
                 return;
             }
             close();
+            shutdownCallbackExecutor();
             state.set(STATE_STOPPED);
             throw new ASRException(ErrorCodes.WRITE_FAILED,
                     "send end signal failed: " + sendFailure.getMessage(), sendFailure);
         }
 
         if (IN_CALLBACK.get()) {
-            Thread watchdog = new Thread(this::waitForCallbacksOrAbort, "trtc-asr-v3-stop-watchdog");
+            Thread watchdog = new Thread(() -> {
+                waitForCallbacksOrAbort();
+                state.set(STATE_STOPPED);
+            }, "trtc-asr-v3-stop-watchdog");
             watchdog.setDaemon(true);
             watchdog.start();
             return;
@@ -749,6 +756,7 @@ public class SpeechRecognizer {
                     if (remainingNanos <= 0) {
                         close();
                         doneLatch.await(300, TimeUnit.MILLISECONDS);
+                        shutdownCallbackExecutor();
                         return;
                     }
                     long waitMs = remainingNanos / 1_000_000L;

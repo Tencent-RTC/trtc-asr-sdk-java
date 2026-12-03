@@ -29,8 +29,8 @@ public class FileRecognizer {
     private static final int MAX_FILE_SIZE = 5 * 1024 * 1024;
 
     private final Credential credential;
-    private String endpoint = "";
-    private Duration timeout = Duration.ofSeconds(60);
+    private volatile String endpoint = "";
+    private volatile Duration timeout = Duration.ofSeconds(60);
 
     public FileRecognizer(Credential credential) {
         this.credential = credential;

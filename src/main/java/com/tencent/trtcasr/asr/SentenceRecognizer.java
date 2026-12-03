@@ -39,8 +39,8 @@ public class SentenceRecognizer {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Credential credential;
-    private String endpoint = "";
-    private Duration requestTimeout = Duration.ofSeconds(30);
+    private volatile String endpoint = "";
+    private volatile Duration requestTimeout = Duration.ofSeconds(30);
 
     public SentenceRecognizer(Credential credential) {
         this.credential = credential;

@@ -473,6 +473,9 @@ public class SpeechRecognizer {
      * in the format specified by {@link #setVoiceFormat(int)} (default: PCM).
      */
     public void write(byte[] data) throws ASRException {
+        if (data == null) {
+            throw ASRException.invalidParam("audio data is null");
+        }
         if (state.get() != STATE_RUNNING) {
             throw new ASRException(ErrorCodes.NOT_STARTED, "recognizer not running");
         }
@@ -531,6 +534,7 @@ public class SpeechRecognizer {
                 return;
             }
             close();
+            shutdownCallbackExecutor();
             state.set(STATE_STOPPED);
             throw new ASRException(ErrorCodes.WRITE_FAILED,
                     "send end signal failed: " + sendFailure.getMessage(), sendFailure);
@@ -541,7 +545,10 @@ public class SpeechRecognizer {
         // after sending end; the watchdog preserves the timeout semantics if
         // the server never sends a terminal response.
         if (IN_CALLBACK.get()) {
-            Thread watchdog = new Thread(this::waitForCallbacksOrAbort, "trtc-asr-stop-watchdog");
+            Thread watchdog = new Thread(() -> {
+                waitForCallbacksOrAbort();
+                state.set(STATE_STOPPED);
+            }, "trtc-asr-stop-watchdog");
             watchdog.setDaemon(true);
             watchdog.start();
             return;
@@ -580,6 +587,7 @@ public class SpeechRecognizer {
                         // Give the callback thread a brief chance to run its
                         // exit path; never wait indefinitely.
                         doneLatch.await(300, TimeUnit.MILLISECONDS);
+                        shutdownCallbackExecutor();
                         return;
                     }
                     long waitMs = remainingNanos / 1_000_000L;
