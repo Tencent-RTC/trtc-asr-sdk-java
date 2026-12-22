@@ -128,6 +128,7 @@ public class SignatureParams {
         m.put("voice_id", voiceId);
         m.put("voice_format", Integer.toString(voiceFormat));
         m.put("needvad", Integer.toString(needVad));
+        m.put("convert_num_mode", Integer.toString(convertNumMode));
 
         // SDK self-identification for server-side diagnostics. Not part of the
         // signature (the signature is the UserSig), so it is safe to append.
@@ -159,9 +160,6 @@ public class SignatureParams {
         }
         if (filterEmptyResult != null) {
             m.put("filter_empty_result", Integer.toString(filterEmptyResult));
-        }
-        if (convertNumMode != 0) {
-            m.put("convert_num_mode", Integer.toString(convertNumMode));
         }
         if (wordInfo != 0) {
             m.put("word_info", Integer.toString(wordInfo));

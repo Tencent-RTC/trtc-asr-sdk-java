@@ -420,5 +420,20 @@ class FileRecognizerTest {
             org.junit.jupiter.api.Assertions.assertFalse(json.contains(key),
                     key + " should be omitted: " + json);
         }
+        org.junit.jupiter.api.Assertions.assertFalse(json.contains("ConvertNumMode"),
+                "unset ConvertNumMode should be omitted: " + json);
+    }
+
+    @Test
+    void requestSerializationPreservesExplicitZeroConvertNumMode() throws Exception {
+        CreateRecTaskRequest req = new CreateRecTaskRequest();
+        req.setEngineModelType("16k_zh");
+        req.setChannelNum(1);
+        req.setResTextFormat(1);
+        req.setSourceType(SentenceRecognizer.SOURCE_TYPE_URL);
+        req.setUrl("https://example.com/a.wav");
+        req.setConvertNumMode(0);
+        String json = MAPPER.writeValueAsString(req);
+        assertTrue(json.contains("\"ConvertNumMode\":0"), "explicit 0 must be sent: " + json);
     }
 }

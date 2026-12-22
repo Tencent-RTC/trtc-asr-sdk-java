@@ -23,7 +23,7 @@ public class TranscribeRequest {
     public int filterDirty;
     public int filterModal;
     public int filterPunc;
-    public int convertNumMode;
+    public Integer convertNumMode;
     public String hotwordId = "";
     public String customizationId = "";
     public String hotwordList = "";
@@ -62,7 +62,7 @@ public class TranscribeRequest {
         if (filterPunc != 0) {
             d.put("filter_punc", filterPunc);
         }
-        if (convertNumMode != 0) {
+        if (convertNumMode != null) {
             d.put("convert_num_mode", convertNumMode);
         }
         if (!hotwordId.isEmpty()) {

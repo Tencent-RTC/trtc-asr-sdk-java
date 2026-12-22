@@ -228,5 +228,18 @@ class SentenceRecognizerTest {
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("FilterDirty"));
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("DataLen"));
         org.junit.jupiter.api.Assertions.assertFalse(json.contains("Language"));
+        org.junit.jupiter.api.Assertions.assertFalse(json.contains("ConvertNumMode"));
+    }
+
+    @Test
+    void requestSerializationPreservesExplicitZeroConvertNumMode() throws Exception {
+        SentenceRecognitionRequest req = new SentenceRecognitionRequest();
+        req.setEngServiceType("16k_zh_en");
+        req.setSourceType(SentenceRecognizer.SOURCE_TYPE_URL);
+        req.setVoiceFormat("wav");
+        req.setUrl("https://example.com/a.wav");
+        req.setConvertNumMode(0);
+        String json = MAPPER.writeValueAsString(req);
+        assertTrue(json.contains("\"ConvertNumMode\":0"), "explicit 0 must be sent: " + json);
     }
 }

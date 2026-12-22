@@ -7,6 +7,18 @@
 
 ## [未发布]
 
+### 修复
+
+- 修复 `convert_num_mode` 显式传 `0`（关闭数字转换）被省略的问题：
+  - v2 实时（`SignatureParams.java`）：`convert_num_mode` 改为无条件写入 query，显式 `0` 不再回落服务端默认值 `1`。
+  - v2 一句话/录音文件：内部改为 `Integer` + `@JsonInclude(NON_NULL)`，并在既有 primitive `getConvertNumMode()` 上标注 `@JsonIgnore`，保持源码/二进制兼容同时确保未设置省略、显式 `0` 下发。
+  - v3 一句话/录音文件（`TranscribeRequest`、`CreateTranscriptionRequest`）：`convertNumMode` 改为 `Integer` 并按 `!= null` 序列化。
+  - 同步补充单元测试，并清理 README 与注释中关于"v2 query 吞掉显式 0"的过时说明。
+
+### 文档
+
+- 录音文件识别极速版（`/v3/flash_transcribe`）中英文 README 及 `V3FlashAsrExample` 与腾讯云官网文档（647/142593）对齐：仅保留官网公开参数（`speaker_diarization` 仅说明 `0`/`1`，移除模式 `3`、query 鉴权兜底、裸字节与内部阈值/超时拆分细节），补充双声道时长/计费口径、词时间戳基准、`request_id` 无去重语义、官网 240s 读取超时建议及极速版 HTTP 状态码映射。
+
 ## [2.1.0] - 2026-12-03
 
 ### 新增

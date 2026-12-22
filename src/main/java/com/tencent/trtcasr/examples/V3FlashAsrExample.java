@@ -35,10 +35,8 @@ public class V3FlashAsrExample {
             for (FlashRecognizer.FlashChannelResult channel : result.flashResult) {
                 System.out.println("Channel " + channel.channelId + ": " + channel.text);
                 for (FlashRecognizer.FlashSentence sentence : channel.sentenceList) {
-                    String role = sentence.speakerRoleName != null && !sentence.speakerRoleName.isEmpty()
-                            ? " role=" + sentence.speakerRoleName : "";
-                    System.out.printf("  [%d-%d] speaker=%s%s %s%n", sentence.startTime,
-                            sentence.endTime, sentence.speakerId, role, sentence.text);
+                    System.out.printf("  [%d-%d] speaker=%s %s%n", sentence.startTime,
+                            sentence.endTime, sentence.speakerId, sentence.text);
                 }
             }
         }

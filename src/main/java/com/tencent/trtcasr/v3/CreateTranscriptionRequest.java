@@ -41,7 +41,7 @@ public class CreateTranscriptionRequest {
     public List<String> keywordLibIdList;
     public String replaceTextId = "";
 
-    public int convertNumMode;
+    public Integer convertNumMode;
     public int filterDirty;
     public int filterPunc;
     public int filterModal;
@@ -107,7 +107,7 @@ public class CreateTranscriptionRequest {
         if (!replaceTextId.isEmpty()) {
             d.put("replace_text_id", replaceTextId);
         }
-        if (convertNumMode != 0) {
+        if (convertNumMode != null) {
             d.put("convert_num_mode", convertNumMode);
         }
         if (filterDirty != 0) {

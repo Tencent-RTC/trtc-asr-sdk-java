@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -264,7 +265,8 @@ public class SentenceRecognizer {
 
         /** Arabic numeral conversion: 0 off, 1 smart (default). */
         @JsonProperty("ConvertNumMode")
-        private int convertNumMode;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Integer convertNumMode;
 
         /** Hotword vocabulary ID from the console. */
         @JsonProperty("HotwordId")
@@ -370,8 +372,9 @@ public class SentenceRecognizer {
             this.filterPunc = filterPunc;
         }
 
+        @JsonIgnore
         public int getConvertNumMode() {
-            return convertNumMode;
+            return convertNumMode != null ? convertNumMode : 0;
         }
 
         public void setConvertNumMode(int convertNumMode) {

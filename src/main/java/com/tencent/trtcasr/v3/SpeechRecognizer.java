@@ -168,16 +168,14 @@ public class SpeechRecognizer {
     }
 
     /**
-     * Sets whether to enable VAD. Unlike the v2 transport, v3 honors an
-     * explicit 0 (it is sent on the wire, not dropped).
+     * Sets whether to enable VAD. An explicit 0 is sent on the wire.
      */
     public void setNeedVad(int needVad) {
         this.needVad = needVad;
     }
 
     /**
-     * Sets the number conversion mode. Unlike the v2 transport, v3 honors an
-     * explicit 0.
+     * Sets the number conversion mode. An explicit 0 is sent on the wire.
      */
     public void setConvertNumMode(int mode) {
         this.convertNumMode = mode;

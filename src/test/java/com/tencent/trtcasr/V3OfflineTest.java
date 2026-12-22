@@ -321,6 +321,37 @@ public class V3OfflineTest {
         }
     }
 
+    @Test
+    void v3OfflineConvertNumModeTriState() {
+        TranscribeRequest sUnset = new TranscribeRequest();
+        sUnset.engineModelType = "16k_zh_en";
+        sUnset.sourceType = Wire.SOURCE_TYPE_URL;
+        sUnset.voiceFormat = "wav";
+        sUnset.url = "https://example.com/a.wav";
+        org.junit.jupiter.api.Assertions.assertFalse(sUnset.toWire().containsKey("convert_num_mode"));
+
+        TranscribeRequest sZero = new TranscribeRequest();
+        sZero.engineModelType = "16k_zh_en";
+        sZero.sourceType = Wire.SOURCE_TYPE_URL;
+        sZero.voiceFormat = "wav";
+        sZero.url = "https://example.com/a.wav";
+        sZero.convertNumMode = 0;
+        assertEquals(0, sZero.toWire().get("convert_num_mode"));
+
+        CreateTranscriptionRequest fUnset = new CreateTranscriptionRequest();
+        fUnset.engineModelType = "16k_zh_en";
+        fUnset.sourceType = Wire.SOURCE_TYPE_URL;
+        fUnset.url = "https://example.com/a.wav";
+        org.junit.jupiter.api.Assertions.assertFalse(fUnset.toWire().containsKey("convert_num_mode"));
+
+        CreateTranscriptionRequest fZero = new CreateTranscriptionRequest();
+        fZero.engineModelType = "16k_zh_en";
+        fZero.sourceType = Wire.SOURCE_TYPE_URL;
+        fZero.url = "https://example.com/a.wav";
+        fZero.convertNumMode = 0;
+        assertEquals(0, fZero.toWire().get("convert_num_mode"));
+    }
+
     private interface ThrowingRunnable {
         void run() throws Exception;
     }

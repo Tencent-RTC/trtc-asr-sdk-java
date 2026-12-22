@@ -128,7 +128,7 @@ sequenceDiagram
 
 ### Start-frame parameters
 
-`needvad`, `vad_silence_time`, `vad_level`, `input_sample_rate`, `convert_num_mode`, `filter_empty_result` and `noise_threshold` are tri-state: omitting them keeps the server default, while an explicit `0` is meaningful and is honored on v3 (the v2 query transport silently dropped explicit zeros).
+`needvad`, `vad_silence_time`, `vad_level`, `input_sample_rate`, `convert_num_mode`, `filter_empty_result` and `noise_threshold` are tri-state: omitting them keeps the server default, while an explicit `0` is meaningful and is sent on the wire.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -324,19 +324,19 @@ Response (`TranscriptionStatus`):
 
 ### Flash audio recognition /v3/flash_transcribe
 
-Synchronous recognition returns the complete result in one request, with no task, polling or callback. Audio is limited to **100MB / 2 hours**; longer input uses asynchronous `FileRecognizer`.
+Synchronous recognition: one HTTP POST request returns the complete result, without creating a queryable task (`transcription_id` is not returned), polling, or callbacks. Audio is limited to **100MB / 2 hours** playback duration; use asynchronous `FileRecognizer` for longer input or callbacks.
 
 #### Authentication and request layout (different from other offline endpoints)
 
-Unlike `/v3/transcribe` and `/v3/create_transcription`, which place `auth` inside the JSON body, a flash request can upload up to 100MB of audio (~133MB base64). Putting `auth` in the body would force the server to buffer the full upload before rejecting unauthenticated traffic. `/v3/flash_transcribe` therefore uses **HTTP header authentication + a `{"params":{...}}` JSON body**, so the server authenticates before reading the body:
+Unlike `/v3/transcribe` and `/v3/create_transcription`, which place `auth` inside the JSON body, `/v3/flash_transcribe` uses **HTTP header authentication + a `{"params":{...}}` JSON body**:
 
 | Location | Field | Notes |
 |----------|-------|-------|
-| **Query** | `request_id` | Unique per-request ID (UUID, ≤128 chars), also used as the signing identifier for `X-TRTC-UserSig`. **Do not put any business parameters in the query string in JSON mode**, or the server returns `4001` |
-| **Header** | `Content-Type` | `application/json; charset=utf-8` |
-| **Header** | `X-TRTC-SdkAppId` | TRTC application ID (the server also accepts `sdkappid` in query; header takes precedence) |
-| **Header** | `X-TRTC-UserSig` | TRTC signature with identifier = `request_id` from query (the server also accepts `usersig` in query; header takes precedence and keeps signatures out of URLs/logs) |
-| **Body** | `{"params":{...}}` | **Only `params`, no `auth` block** (any `auth` field in the body is ignored); total body size excluding `data` is capped at **256KB** |
+| **Query** | `request_id` | Unique per-request ID (UUID, ≤128 bytes), used as the signing `UserID` for `X-TRTC-UserSig` and echoed in the response |
+| **Header** | `Content-Type` | `application/json` (the SDK sends `application/json; charset=utf-8`) |
+| **Header** | `X-TRTC-SdkAppId` | TRTC application ID (decimal string) |
+| **Header** | `X-TRTC-UserSig` | `UserSig` signed with `SDKAppID`, `SecretKey`, and this `request_id` |
+| **Body** | `{"params":{...}}` | **Only `params`, no `auth` block** |
 
 ```mermaid
 sequenceDiagram
@@ -344,7 +344,7 @@ sequenceDiagram
     participant S as ASR server
 
     C->>S: POST /v3/flash_transcribe?request_id=req-uuid<br/>Headers: X-TRTC-SdkAppId, X-TRTC-UserSig, Content-Type: application/json<br/>Body: {"params":{...}}
-    Note right of S: 1. Verify Header + query first (rejects unauthenticated requests before reading large body)<br/>2. Read JSON body and recognize synchronously
+    Note right of S: 1. Verify Header + query first<br/>2. Read JSON body and recognize synchronously
     alt success
         S-->>C: {"code":0,"request_id":"req-uuid","audio_duration":2400,"flash_result":[...]}
     else failure
@@ -352,7 +352,7 @@ sequenceDiagram
     end
 ```
 
-Full HTTP request example (the SDK generates `request_id` and `X-TRTC-UserSig` and base64-encodes raw `byte[]` automatically):
+Full HTTP request example (the SDK generates `request_id` and `X-TRTC-UserSig` and standard-Base64-encodes raw `byte[]` automatically):
 
 ```http
 POST /v3/flash_transcribe?request_id=101f386b-78f4-4e6f-8509-bcebfa4e530c HTTP/1.1
@@ -374,7 +374,7 @@ X-TRTC-UserSig: eJw...
 }
 ```
 
-> For URL input, set `source_type` to `0` and pass `url` (omit `data` and `data_len`). The server also accepts raw `application/octet-stream` uploads, while this SDK standardizes on **Header authentication + JSON mode**, covering local audio, URLs, and JSON-only temporary voiceprint roles (`speaker_roles`) with one uniform wire format.
+> For URL input, set `source_type` to `0` and pass `url` (omit `data` and `data_len`).
 
 #### `params` fields
 
@@ -382,24 +382,25 @@ With `FlashRecognizer` and `FlashRecognizer.FlashTranscribeRequest`, pass raw `b
 
 | Field | Type | Required / Default | Description |
 |-------|------|--------------------|-------------|
-| `engine_model_type` | string | **required** | Engine model (≤64 bytes); `bigmodel` (with `language`) recommended |
-| `voice_format` | string | **required** | Audio format: `wav`/`pcm`/`mp3`/`m4a`/`aac`/`ogg-opus`/`silk`/`amr`/`speex` |
-| `source_type` | int | auto | `0` URL / `1` base64 data; set automatically by the SDK from `url` / `data` |
+| `engine_model_type` | string | **required** | Engine model; `bigmodel` recommended (set `language`), `16k_zh_en` etc. also supported |
+| `language` | string | no | Language hint (e.g. `zh`/`en`/`yue`/`ja`); empty for auto-detection |
+| `voice_format` | string | **required** | Audio format: `wav`/`pcm`/`mp3`/`m4a`/`aac`/`ogg-opus`/`silk`/`amr`/`speex` (must match real encoding) |
+| `source_type` | int | auto | `0` URL / `1` Base64 data; set automatically by the SDK from `url` / `data` |
 | `url` | string | one of `url`/`data` | HTTP(S) audio URL (`source_type=0`, ≤100MB / ≤2h) |
-| `data` / `data_len` | string / int | one of `url`/`data` | Base64 audio and original byte length (encoded internally from `req.data`, ≤100MB) |
-| `first_channel_only` | int | `1` (tri-state) | `1` first channel only; explicit `0` splits channels (incompatible with speaker diarization) |
-| `speaker_diarization` | int | `0` | `0` off / `1` anonymous clustering / `3` voiceprint role auth |
-| `speaker_number` | int | `0` | Expected speaker count, `0` auto (non-zero requires diarization `1` or `3`) |
-| `voiceprint_ids` | []string | empty | Enrolled voiceprint IDs (mode `3` only, up to 1000 entries) |
-| `speaker_roles` | []object | empty | Temporary voiceprint roles `[{"role_name":"...","audio_url":"..."}]` (mode `3` only, up to 1000 entries; mode `3` requires at least one of `voiceprint_ids` or `speaker_roles`) |
-| `hotword_id` | string | empty | Hotword table ID (per SdkAppID) |
-| `hotword_list` | string | empty | Inline hotwords `word\|weight,...` (up to 128 entries; overrides `hotword_id` when both are set) |
-| `filter_dirty` / `filter_modal` / `filter_punc` | int | `0` | Profanity / modal particle / punctuation filter (`0` / `1` / `2`) |
-| `convert_num_mode` | int | `1` (tri-state) | Number conversion: `1` smart; explicit `0` disables |
-| `word_info` | int | `0` | Word timings: `0` off / `1` on (no punctuation) / `2` with punctuation |
-| `input_sample_rate` | int | omitted | PCM only: `8000` (upsample 8k PCM) |
-| `sample_format` | string | `s16le` | PCM only: `s16le` or `u8` |
-| `language` | string | empty | Recognition language (e.g. `zh`/`en`); empty for auto-detection |
+| `data` / `data_len` | string / int | one of `url`/`data` | Standard Base64 audio and original byte length (encoded internally from `req.data`, ≤100MB) |
+| `first_channel_only` | int | `1` (tri-state) | `1` first channel only; explicit `0` left & right stereo (at most 2 channels; incompatible with diarization) |
+| `speaker_diarization` | int | `0` | `0` off / `1` on (only with `first_channel_only=1`) |
+| `word_info` | int | `0` | `0` none / `1` word timings (strips edge punctuation & skips pure punctuation) / `2` word timings keeping punctuation |
+| `input_sample_rate` | int | omitted | PCM only: `8000` (defaults to 16000Hz when omitted; do not set for container formats) |
+| `sample_format` | string | `s16le` | Raw PCM only: `s16le` (16-bit signed LE) or `u8` (8-bit unsigned) |
+| `filter_dirty` | int | `0` | Profanity filter: `0` off / `1` filter / `2` replace with `*` |
+| `filter_modal` | int | `0` | Modal particle filter: `0` off / `1` partial / `2` strict |
+| `filter_punc` | int | `0` | Punctuation filter: `0` off / `1` strip trailing end punctuation / `2` strip all |
+| `convert_num_mode` | int | `1` (tri-state) | Number conversion: `1` smart conversion to Arabic numerals; `null` unset, explicit `0` disables |
+| `hotword_id` | string | empty | Existing v3 hotword table ID |
+| `hotword_list` | string | empty | Inline hotwords `word\|weight,...` (weight `1`–`11` or `100`, up to 128 items; overrides `hotword_id` when both are set) |
+
+> `word_info=3`, `speaker_diarization=3`, and `convert_num_mode=3` are outside the Flash parameter scope; `channel_num` and `res_text_format` do not replace `first_channel_only` and `word_info`.
 
 #### Response (`FlashTranscribeResponse`)
 
@@ -420,8 +421,7 @@ Example response:
           "text": "今天天气不错，挺风和日丽的。",
           "start_time": 0,
           "end_time": 2320,
-          "speaker_id": 1,
-          "speaker_role_name": "teacher",
+          "speaker_id": 0,
           "word_list": [{"word": "今天", "start_time": 0, "end_time": 320}]
         }
       ]
@@ -433,16 +433,16 @@ Example response:
 | Field | Type | Description |
 |-------|------|-------------|
 | `code` / `message` / `request_id` | long / string / string | Status code (`0` = success) / message / request ID |
-| `audio_duration` | long | Audio duration (**milliseconds**) |
+| `audio_duration` | long | Audio playback duration (**ms**; not summed across stereo channels, while recognition workload accumulates per processed channel) |
 | `flash_result[].channel_id` | int | Channel index (0-based) |
 | `flash_result[].text` | string | Full transcript of this channel |
 | `flash_result[].sentence_list[].text` | string | Sentence text |
-| `flash_result[].sentence_list[].start_time` / `end_time` | long | Sentence start/end time (**milliseconds**) |
-| `flash_result[].sentence_list[].speaker_id` | Integer | Speaker ID when diarization is enabled (**`0` is valid**; `null` when off) |
-| `flash_result[].sentence_list[].speaker_role_name` | string | Matched role name (`speaker_roles`) or enrolled speaker ID (`voiceprint_ids`) in mode `3` |
-| `flash_result[].sentence_list[].word_list` | array | Word timings (`word_info` = `1`/`2`; `word` / `start_time` / `end_time` in ms) |
+| `flash_result[].sentence_list[].start_time` / `end_time` | long | Sentence start/end time (**ms**) |
+| `flash_result[].sentence_list[].speaker_id` | Integer | Speaker ID when diarization is enabled (**`0` is valid**, not a real identity; `null` when off) |
+| `flash_result[].sentence_list[].word_list` | array | Word timings (`word_info` = `1`/`2`; timestamps are relative to the **start of the full audio**, no need to add sentence `start_time`, ms) |
 
-Default total timeout is **775 seconds** (170s upload allowance + 605s server budget); override with `recognizer.setTimeout(Duration)`.
+> - No queryable task ID is created on timeout or disconnect; `request_id` is only for auth and correlation and provides **neither result lookup nor deduplication**.
+> - Official docs recommend a read timeout of at least **240 seconds** plus upload allowance; the SDK defaults to a **775-second** total timeout (override with `recognizer.setTimeout(Duration)`).
 
 ```java
 FlashRecognizer recognizer = new FlashRecognizer(credential);
@@ -454,10 +454,6 @@ req.voiceFormat = "wav";
 req.data = audioBytes;
 req.wordInfo = 1;
 req.language = "zh";
-// Optional: voiceprint role auth (mode 3; supply voiceprintIds and/or speakerRoles)
-// req.speakerDiarization = Wire.SPEAKER_DIARIZATION_VOICEPRINT;
-// req.speakerRoles = java.util.Collections.singletonList(
-//         new SpeakerRole("teacher", "https://example.com/teacher.wav"));
 FlashRecognizer.FlashTranscribeResponse result = recognizer.recognize(req);
 
 // 2) URL convenience helper
@@ -481,7 +477,7 @@ FlashRecognizer.FlashTranscribeResponse result = recognizer.recognize(req);
 | `4011` / `4012` | Audio too large / empty | Flash audio exceeds 100MB / no audio supplied |
 | `5003` | Recognition timeout | Flash recognition exceeded the server time budget |
 
-HTTP status vs. `code`: invalid parameter `400`, authentication failure **`200`**, concurrency `429`, body too large `413`, scheduling failure `503` — **always trust the `code` in the body**.
+HTTP status vs. `code`: invalid parameter `400`, authentication failure **`200`**, concurrency `429`, scheduling failure `503`; Flash also commonly returns `404→4001` (endpoint not enabled), `408→4001` (upload timeout), `413→4011/4001` (size or >2h exceeded), `500→5002`, and `504→4006/5003` — **always trust the `code` in the body**.
 
 ### Speaker diarization (realtime)
 
@@ -608,11 +604,11 @@ Not yet published to Maven Central; reference the GitHub tag through [JitPack](h
 <dependency>
   <groupId>com.github.Tencent-RTC</groupId>
   <artifactId>trtc-asr-sdk-java</artifactId>
-  <version>v2.1.0</version>
+  <version>v2.1.1</version>
 </dependency>
 ```
 
-Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.1.0'`.
+Gradle: `repositories { maven { url 'https://jitpack.io' } }` and `implementation 'com.github.Tencent-RTC:trtc-asr-sdk-java:v2.1.1'`.
 
 **Requires**: Java 8+
 

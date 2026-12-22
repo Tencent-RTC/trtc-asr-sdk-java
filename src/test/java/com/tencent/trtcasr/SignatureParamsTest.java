@@ -212,4 +212,16 @@ class SignatureParamsTest {
         assertEquals("%E8%AF%8D%7C5%2C", SignatureParams.queryEscape("词|5,"));
         assertEquals("100%25", SignatureParams.queryEscape("100%"));
     }
+
+    @Test
+    void convertNumModeAlwaysEmitted() {
+        SignatureParams p = new SignatureParams(1300403317L, "16k_zh", "voice-001");
+        assertEquals("1", queryGet(p.buildQueryString(), "convert_num_mode"));
+
+        p.setConvertNumMode(0);
+        assertEquals("0", queryGet(p.buildQueryString(), "convert_num_mode"));
+
+        p.setConvertNumMode(3);
+        assertEquals("3", queryGet(p.buildQueryString(), "convert_num_mode"));
+    }
 }
